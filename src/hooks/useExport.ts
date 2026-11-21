@@ -16,6 +16,7 @@ import { ExportImageDownloadError, preloadExportImages } from '@/utils/exportIma
 import message from '@/utils/message'
 import { serializePresentation } from '@/utils/presentation'
 import { postProcessPptxExport, pptistPptxObjectName } from '@/utils/pptxExport'
+import { parseTableText, serializeTableText } from '@/utils/prosemirror/table'
 
 import BaseLatexElement from '@/views/components/element/LatexElement/BaseLatexElement.vue'
 import BaseShapeElement from '@/views/components/element/ShapeElement/BaseShapeElement.vue'

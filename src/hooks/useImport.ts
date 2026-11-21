@@ -30,6 +30,7 @@ import {
   transitionTurningMode,
   type SourceAwareElement,
 } from '@/utils/pptxImport'
+import { parseTableText, serializeTableText } from '@/utils/prosemirror/table'
 import type {
   Slide,
   TableCellStyle,

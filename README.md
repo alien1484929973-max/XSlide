@@ -61,7 +61,7 @@ Browser access: http://127.0.0.1:5173/
 - History (undo, redo)
 - Shortcuts
 - Right-click menu
-- Import: PPTX (overall fidelity ~80%+), JSON, pptist files
+- Import: PPTX (overall fidelity ~85%+), JSON, pptist files
 - Export: PPTX (overall fidelity ~95%+), JSON, images, PDF (print), pptist files
 - Template-based AI PPT generation
 ### Slide Page Editing
@@ -218,6 +218,19 @@ Here are some auxiliary development tools/repositories:
 # 📄 License
 [AGPL-3.0 License](https://github.com/pipipi-pikachu/PPTist/blob/master/LICENSE) | Copyright © 2020-PRESENT [pipipi-pikachu](https://github.com/pipipi-pikachu)
 
+
+# 💕 Sponsorship & Support
+Thank you for your interest in and support for PPTist! Sponsorships from companies, organizations, and individuals are welcome.
+
+### Corporate/Organization Sponsorship
+- Price: RMB 2,399 per quarter;
+- Benefits: A sponsor showcase in [README.md](/README.md), including your logo, link, and brief introduction;
+- If you are interested in sponsoring the project, please [email the author](mailto:pipipi_pikachu@163.com) first to confirm the showcase content, sponsorship period, and other details.
+
+### Individual Sponsorship
+Individuals can support the project directly through [Afdian](https://afdian.com/a/pipipi-pikachu). Thank you for your support!
+
+
 # 🧮 Commercial
 If you wish to use this project for commercial gain, I hope you will respect open source and strictly adhere to the AGPL-3.0 license, giving back to the open source community. Or contact the author for an independent commercial license.
 
@@ -235,7 +248,8 @@ If you wish to use this project for commercial gain, I hope you will respect ope
         - 你给本项目提交过重要的 PR 或 Issue（由作者主观判断，符合的 PR 或 Issue 会打上`important contribution`标签）；
     3. [邮件联系作者](mailto:pipipi_pikachu@163.com)付费获取独立的商业授权（违反协议后被作者找到的不适用此项）。独立授权价格：
         - 一年：2999元；
-        - 永久：5699元（不含税）；
+        - 永久：5999元（不含税）；
+    4. 一次性赞助本项目一年及以上（见[赞助与支持](#-赞助与支持)），可联系作者获取永久商业授权；
 - 请优先考虑执行AGPL-3.0协议，如需付费获取独立的商业授权，请务必在联系作者前阅读以下内容：
     - **独立商业授权表示**：
         - 作者单独出具商业授权协议文件（邮件联系作者获取），双方按流程签署协议；
@@ -266,14 +280,3 @@ If you wish to use this project for commercial gain, I hope you will respect ope
 - **免责声明**：作者不保证代码没有 bug，也不对使用后果负责。
 
 > 详细协议内容见官方文档：[AGPL-3.0 协议](https://www.gnu.org/licenses/agpl-3.0.html)
-
-
-# ⭐ Star History
-
-<a href="https://www.star-history.com/?repos=pipipi-pikachu%2FPPTist&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=pipipi-pikachu/PPTist&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=pipipi-pikachu/PPTist&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=pipipi-pikachu/PPTist&type=date&legend=top-left" />
- </picture>
-</a>

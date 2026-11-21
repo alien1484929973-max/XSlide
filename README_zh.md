@@ -60,7 +60,7 @@ npm run dev
 - 历史记录（撤销、重做）
 - 快捷键
 - 右键菜单
-- 导入：PPTX（综合还原度约80%+）、JSON、特有 pptist 文件
+- 导入：PPTX（综合还原度约85%+）、JSON、特有 pptist 文件
 - 导出：PPTX（综合还原度约95%+）、JSON、图片、PDF（打印）、特有 pptist 文件
 - 模板式AI生成PPT
 ### 幻灯片页面编辑
@@ -213,6 +213,18 @@ npm run dev
 [AGPL-3.0 License](/LICENSE) | Copyright © 2020-PRESENT [pipipi-pikachu](https://github.com/pipipi-pikachu)
 
 
+# 💕 赞助与支持
+感谢你对 PPTist 的关注与支持！项目接受企业、组织及个人赞助。
+
+### 企业/组织赞助
+- 费用：2399 元/季度；
+- 权益：在 [README.md](/README.md) 中获得赞助方展示位，可展示 Logo、链接及简介；
+- 如有意赞助，请先[邮件联系作者](mailto:pipipi_pikachu@163.com)，确认展示内容、赞助周期等相关事宜。
+
+### 个人赞助
+个人赞助可直接前往[爱发电](https://afdian.com/a/pipipi-pikachu)打赏，感谢你的支持！
+
+
 # 🧮 商业用途
 ## 商用须知
 - 本项目禁止闭源商用，如果你希望将其用于商业项目，请尊重开源，**严格遵循 [AGPL-3.0 协议](https://www.gnu.org/licenses/agpl-3.0.html)**，回馈开源社区；
@@ -223,7 +235,8 @@ npm run dev
         - 你给本项目提交过重要的 PR 或 Issue（由作者主观判断，符合的 PR 或 Issue 会打上`important contribution`标签）；
     3. [邮件联系作者](mailto:pipipi_pikachu@163.com)付费获取独立的商业授权（违反协议后被作者找到的不适用此项）。独立授权价格：
         - 一年：2999元；
-        - 永久：5699元（不含税）；
+        - 永久：5999元（不含税）；
+    4. 一次性赞助本项目一年及以上（见[赞助与支持](#-赞助与支持)），可联系作者获取永久商业授权；
 - 请优先考虑执行AGPL-3.0协议，如需付费获取独立的商业授权，请务必在联系作者前阅读以下内容：
     - **独立商业授权表示**：
         - 作者单独出具商业授权协议文件（邮件联系作者获取），双方按流程签署协议；
@@ -254,14 +267,3 @@ npm run dev
 - **免责声明**：作者不保证代码没有 bug，也不对使用后果负责。
 
 > 详细协议内容见官方文档：[AGPL-3.0 协议](https://www.gnu.org/licenses/agpl-3.0.html)
-
-
-# ⭐ Star 趋势
-
-<a href="https://www.star-history.com/?repos=pipipi-pikachu%2FPPTist&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=pipipi-pikachu/PPTist&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=pipipi-pikachu/PPTist&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=pipipi-pikachu/PPTist&type=date&legend=top-left" />
- </picture>
-</a>
