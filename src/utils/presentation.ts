@@ -3,7 +3,7 @@ import {
   CURRENT_PRESENTATION_SCHEMA_VERSION,
   migratePresentationDocument,
   stripImplicitRichTextLinks,
-} from '@pptist/presentation-core'
+} from '@xslide/presentation-core'
 import type { PresentationContent } from '@/types/cloud'
 import type { Slide, SlideTheme } from '@/types/slides'
 import { resolveLineConnections } from '@/utils/element'
@@ -27,7 +27,7 @@ const defaultTheme: SlideTheme = {
   },
 }
 
-// PPTist 的文稿模型是 JSON 数据，但 Pinia 会将其包装为响应式 Proxy。
+// XSlide 的文稿模型是 JSON 数据，但 Pinia 会将其包装为响应式 Proxy。
 // structuredClone() 无法克隆 Proxy，因此保存前通过 JSON 序列化生成稳定快照。
 const cloneSerializable = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
@@ -69,7 +69,7 @@ export const createBlankPresentation = (title = '未命名演示文稿'): Presen
   lastSlideIndex: 0,
 })
 
-export const serializePresentation = (): PresentationContent => {
+export const serializePresentation = (selection?: Slide[]): PresentationContent => {
   const slidesStore = useSlidesStore()
   return cloneSerializable({
     schemaVersion: CURRENT_PRESENTATION_SCHEMA_VERSION,
@@ -77,8 +77,8 @@ export const serializePresentation = (): PresentationContent => {
     width: slidesStore.viewportSize,
     height: slidesStore.viewportSize * slidesStore.viewportRatio,
     theme: slidesStore.theme,
-    slides: slidesStore.slides,
-    lastSlideIndex: slidesStore.slideIndex,
+    slides: selection ?? slidesStore.slides,
+    lastSlideIndex: selection ? 0 : slidesStore.slideIndex,
   })
 }
 

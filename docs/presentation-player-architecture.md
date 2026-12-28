@@ -2,7 +2,7 @@
 
 ## 结论
 
-编辑器负责生产版本化 JSON，`pptist-presentation-player` 负责解释和执行 JSON。独立播放器
+编辑器负责生产版本化 JSON，`xslide-presentation-player` 负责解释和执行 JSON。独立播放器
 是当前正式播放实现；Vue 层只负责生命周期、状态同步和演讲者/观众 UI，不定义第二套元素、
 动画、转场或 Morph 语义。
 
@@ -11,7 +11,7 @@ Pinia / 外部 JSON
   -> serializePresentation / readPlayerDocument
   -> schemaVersion 校验
   -> compatibility + resource audit
-  -> pptist-presentation-player/dist
+  -> xslide-presentation-player/dist
   -> DOM / Web Animations / ECharts SVG / 原生媒体
 ```
 
@@ -26,7 +26,7 @@ Pinia / 外部 JSON
 - `src/utils/presentation.ts`：编辑器文稿的唯一序列化与迁移入口。云保存、JSON 导出和编辑器
   播放不得各自手拼文稿结构。
 
-根应用通过正式包名 `pptist-presentation-player` 使用工作区包的 `exports` 和已构建 `dist`。
+根应用通过正式包名 `xslide-presentation-player` 使用工作区包的 `exports` 和已构建 `dist`。
 Vite 不把它别名到播放器源码；`predev` 和正式 `build` 会先构建播放器，防止源码入口与实际
 发布包表现分叉。
 
@@ -37,14 +37,14 @@ Vite 不把它别名到播放器源码；`predev` 和正式 `build` 会先构建
 
 表格的 `rowHeights` 表达逐行最小高度，缺少时回退到 `cellMinHeight`。线条的可选
 `startBinding` / `endBinding` 是编辑器使用的形状锚点，播放器校验绑定并渲染已保存的
-几何；旧文稿不需要添加这些字段。PowerPoint 原生线条保存静态几何，PPTist 内嵌文稿
+几何；旧文稿不需要添加这些字段。PowerPoint 原生线条保存静态几何，XSlide 内嵌文稿
 保留编辑器绑定数据。
 
 ## 网页组件边界
 
 `packages/presentation-player` 负责 widget 的位置、动画外壳、挂载时机、滚动条和滚轮仲裁，不能依赖 Vue。编辑器收集友好名称并自动生成持久化的 `widgetId`；宿主通过 `inspectPresentationRequirements()` 找到所有实例后，应优先按精确 `widgetId` 注册真实 Vue、React、Canvas、WebGL 或原生 DOM 实现，友好名称只作为便捷回退。新建元素默认 `eager + fit + contain + hidden`；插入时可选择长页面滚动、显示滚动条以及边界后交给播放器翻页。版本和 `onReveal` 等高级协议字段供外部生成器和兼容旧文稿使用。
 
-整体动画和 `widgetPart` 部件动画共同使用 core 时间线；宿主通过同步创建 `data-pptist-widget-part` HTML 节点公开部件。部件动画需要提前挂载组件来设置初始状态，缺失部件会发出 widget issue，不能影响整个组件。v4 和更早文稿缺少 `widgetPart` 时仍以整个元素为目标。第三方框架维护部件节点的稳定性；Canvas、Shadow DOM 和跨源 iframe 内部不属于该协议。
+整体动画和 `widgetPart` 部件动画共同使用 core 时间线；宿主通过同步创建 `data-xslide-widget-part` HTML 节点公开部件。部件动画需要提前挂载组件来设置初始状态，缺失部件会发出 widget issue，不能影响整个组件。v4 和更早文稿缺少 `widgetPart` 时仍以整个元素为目标。第三方框架维护部件节点的稳定性；Canvas、Shadow DOM 和跨源 iframe 内部不属于该协议。
 
 生命周期为 `prepare -> ready -> entering -> active -> exiting -> suspended/destroyed`。页面转场保留真实旧页面 DOM 到动画结束，不再使用 `cloneNode()`，因此 Canvas 像素、媒体状态、事件监听和框架实例在转场期间不会失活。
 
@@ -60,7 +60,7 @@ Vite 不把它别名到播放器源码；`predev` 和正式 `build` 会先构建
 const player = createPresentationPlayer(container, jsonText, options)
 ```
 
-File、Blob、Response、`ArrayBuffer` 和 `Uint8Array` 先交给 `readPlayerDocument()`。JSON 输入直接校验；由本项目导出的 PPTX 会从 `pptist/presentation.json` 提取完整网页播放文稿。普通 PowerPoint 继续读取标准幻灯片对象和原生动画，网页播放器则读取同一文件内的源文稿并恢复 widget。没有该嵌入 part 的任意第三方 PPTX 会明确报错，需要先经过编辑器导入和重新导出。
+File、Blob、Response、`ArrayBuffer` 和 `Uint8Array` 先交给 `readPlayerDocument()`。`.xslide` 和 JSON 直接校验。旧版 `.pptist` 需由编辑器导入后重新导出。标准版 PPTX 兼容旧路径 `pptist/presentation.json`，优先从 `xslide/presentation.json` 提取完整网页播放文稿。普通 PowerPoint 继续读取标准幻灯片对象和原生动画，网页播放器则读取同一文件内的源文稿并恢复 widget。没有该嵌入 part 的任意第三方 PPTX 会明确报错，需要先经过编辑器导入和重新导出。
 
 ## 播放语义
 

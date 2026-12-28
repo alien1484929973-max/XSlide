@@ -1,10 +1,6 @@
-import { ref } from 'vue'
 import { nanoid } from 'nanoid'
 import type { ImageClipDataRange, PPTElement, PPTImageElement, PPTShapeElement, PPTTextElement, Slide, TextType } from '@/types/slides'
 import type { AIPPTSlide } from '@/types/AIPPT'
-import { useSlidesStore } from '@/store'
-import useAddSlidesOrElements from './useAddSlidesOrElements'
-import useSlideHandler from './useSlideHandler'
 
 interface ImgPoolItem {
   id: string
@@ -14,13 +10,7 @@ interface ImgPoolItem {
 }
 
 export default () => {
-  const slidesStore = useSlidesStore()
-  const { addSlidesFromData } = useAddSlidesOrElements()
-  const { isEmptySlide } = useSlideHandler()
-
-  const imgPool = ref<ImgPoolItem[]>([])
-  const transitionIndex = ref(0)
-  const transitionTemplate = ref<Slide | null>(null)
+  let imgPool: ImgPoolItem[] = []
 
   const checkTextType = (el: PPTElement, type: TextType) => {
     return (el.type === 'text' && el.textType === type) || (el.type === 'shape' && el.text && el.text.type === type)
@@ -175,13 +165,13 @@ export default () => {
   
     let imgs = []
   
-    if (el.width === el.height) imgs = imgPool.value.filter(img => img.width === img.height)
-    else if (el.width > el.height) imgs = imgPool.value.filter(img => img.width > img.height)
-    else imgs = imgPool.value.filter(img => img.width <= img.height)
-    if (!imgs.length) imgs = imgPool.value
+    if (el.width === el.height) imgs = imgPool.filter(img => img.width === img.height)
+    else if (el.width > el.height) imgs = imgPool.filter(img => img.width > img.height)
+    else imgs = imgPool.filter(img => img.width <= img.height)
+    if (!imgs.length) imgs = imgPool
   
     img = imgs[Math.floor(Math.random() * imgs.length)]
-    imgPool.value = imgPool.value.filter(item => item.id !== img!.id)
+    imgPool = imgPool.filter(item => item.id !== img!.id)
   
     return img
   }
@@ -221,15 +211,9 @@ export default () => {
     return content.replace('```markdown', '').replace('```', '')
   }
 
-  const presetImgPool = (imgs: ImgPoolItem[]) => {
-    imgPool.value = imgs
-  }
-
-  const AIPPT = (templateSlides: Slide[], _AISlides: AIPPTSlide[], imgs?: ImgPoolItem[]) => {
-    slidesStore.updateSlideIndex(slidesStore.slides.length - 1)
-
-    if (imgs) imgPool.value = imgs
-
+  const buildTemplateSlides = (templateSlides: Slide[], _AISlides: AIPPTSlide[], imgs: ImgPoolItem[] = []) => {
+    imgPool = imgs
+    let transitionIndex = 0
     const AISlides: AIPPTSlide[] = []
     for (const template of _AISlides) {
       if (template.type === 'content') {
@@ -293,10 +277,7 @@ export default () => {
     const contentTemplates = templateSlides.filter(slide => slide.type === 'content')
     const endTemplates = templateSlides.filter(slide => slide.type === 'end')
 
-    if (!transitionTemplate.value) {
-      const _transitionTemplate = transitionTemplates[Math.floor(Math.random() * transitionTemplates.length)]
-      transitionTemplate.value = _transitionTemplate
-    }
+    const transitionTemplate = transitionTemplates[Math.floor(Math.random() * transitionTemplates.length)]
 
     const slides = []
     
@@ -304,7 +285,7 @@ export default () => {
       if (item.type === 'cover') {
         const coverTemplate = coverTemplates[Math.floor(Math.random() * coverTemplates.length)]
         const elements = coverTemplate.elements.map(el => {
-          if (el.type === 'image' && el.imageType && imgPool.value.length) return getNewImgElement(el)
+          if (el.type === 'image' && el.imageType && imgPool.length) return getNewImgElement(el)
           if (el.type !== 'text' && el.type !== 'shape') return el
           if (checkTextType(el, 'title') && item.data.title) {
             return getNewTextElement({ el, text: item.data.title, maxLine: 1 })
@@ -379,7 +360,7 @@ export default () => {
         const unusedElIds: string[] = []
         const unusedGroupIds: string[] = []
         const elements = contentsTemplate.elements.map(el => {
-          if (el.type === 'image' && el.imageType && imgPool.value.length) return getNewImgElement(el)
+          if (el.type === 'image' && el.imageType && imgPool.length) return getNewImgElement(el)
           if (el.type !== 'text' && el.type !== 'shape') return el
           if (checkTextType(el, 'item')) {
             const index = sortedItemIds.findIndex(id => id === el.id)
@@ -403,9 +384,9 @@ export default () => {
         })
       }
       else if (item.type === 'transition') {
-        transitionIndex.value = transitionIndex.value + 1
-        const elements = transitionTemplate.value.elements.map(el => {
-          if (el.type === 'image' && el.imageType && imgPool.value.length) return getNewImgElement(el)
+        transitionIndex++
+        const elements = transitionTemplate.elements.map(el => {
+          if (el.type === 'image' && el.imageType && imgPool.length) return getNewImgElement(el)
           if (el.type !== 'text' && el.type !== 'shape') return el
           if (checkTextType(el, 'title') && item.data.title) {
             return getNewTextElement({ el, text: item.data.title, maxLine: 1 })
@@ -414,12 +395,12 @@ export default () => {
             return getNewTextElement({ el, text: item.data.text, maxLine: 3 })
           }
           if (checkTextType(el, 'partNumber')) {
-            return getNewTextElement({ el, text: transitionIndex.value + '', maxLine: 1, digitPadding: true })
+            return getNewTextElement({ el, text: transitionIndex + '', maxLine: 1, digitPadding: true })
           }
           return el
         })
         slides.push({
-          ...transitionTemplate.value,
+          ...transitionTemplate,
           id: nanoid(10),
           elements,
         })
@@ -457,7 +438,7 @@ export default () => {
         const longestText = itemTexts.reduce((longest, current) => current.length > longest.length ? current : longest, '')
 
         const elements = contentTemplate.elements.map(el => {
-          if (el.type === 'image' && el.imageType && imgPool.value.length) return getNewImgElement(el)
+          if (el.type === 'image' && el.imageType && imgPool.length) return getNewImgElement(el)
           if (el.type !== 'text' && el.type !== 'shape') return el
           if (item.data.items.length === 1) {
             const contentItem = item.data.items[0]
@@ -500,7 +481,7 @@ export default () => {
       else if (item.type === 'end') {
         const endTemplate = endTemplates[Math.floor(Math.random() * endTemplates.length)]
         const elements = endTemplate.elements.map(el => {
-          if (el.type === 'image' && el.imageType && imgPool.value.length) return getNewImgElement(el)
+          if (el.type === 'image' && el.imageType && imgPool.length) return getNewImgElement(el)
           return el
         })
         slides.push({
@@ -510,13 +491,12 @@ export default () => {
         })
       }
     }
-    if (isEmptySlide.value) slidesStore.setSlides(slides)
-    else addSlidesFromData(slides)
+    // A reused template may share element objects across multiple generated pages.
+    return slides.map(slide => JSON.parse(JSON.stringify(slide)) as Slide)
   }
 
   return {
-    presetImgPool,
-    AIPPT,
+    buildTemplateSlides,
     getMdContent,
   }
 }

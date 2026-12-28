@@ -3,16 +3,16 @@ import { storeToRefs } from 'pinia'
 import type { parse as parsePptx, Shape, BaseElement, Border, Chart, ChartItem, Element, ScatterSeries, Table } from 'pptxtojson'
 import { nanoid } from 'nanoid'
 import tinycolor from 'tinycolor2'
-import { analyzePresentationResources, readPlayerDocument } from 'pptist-presentation-player'
+import { analyzePresentationResources, readPlayerDocument, type PlayerDocument } from 'xslide-presentation-player'
 import {
   createLegacyPptAnimations,
   parsePptxImportMetadata,
   presentationTableHeightsFromPptx,
   type SlideTransition,
-} from '@pptist/presentation-core'
+} from '@xslide/presentation-core'
 import { SVGPathData } from 'svg-pathdata'
 import { useSlidesStore } from '@/store'
-import { decrypt } from '@/utils/crypto'
+import { readXSlideFile } from '@/utils/xslideFile'
 import { isFloatEqual } from '@/utils/common'
 import { type ShapePoolItem, SHAPE_LIST, SHAPE_PATH_FORMULAS } from '@/configs/shapes'
 import useAddSlidesOrElements from '@/hooks/useAddSlidesOrElements'
@@ -640,16 +640,8 @@ export default () => {
     await Promise.all(Array.from({ length: Math.min(2, tasks.length) }, worker))
   }
 
-  const canReplaceCanvas = () => {
-    const first = slidesStore.slides[0]
-    if (!first) return true
-    if (!isEmptySlide.value || first.hidden || first.remark || first.notes?.length || first.sectionTag) return false
-    const background = first.background
-    return !background || (background.type === 'solid' && background.color === theme.value.backgroundColor)
-  }
-
   const chooseImportMode = async (width: number, height: number, cover: boolean) => {
-    if (cover || canReplaceCanvas()) return 'replace'
+    if (cover || isEmptySlide.value) return 'replace'
     const currentWidth = viewportSize.value
     const currentHeight = currentWidth * viewportRatio.value
     if (isFloatEqual(width, currentWidth, 0.01) && isFloatEqual(height, currentHeight, 0.01)) return 'append'
@@ -662,8 +654,7 @@ export default () => {
     return choice === 'alternative' ? 'replace' : 'append'
   }
 
-  const auditAndApplyImportedPresentation = async (input: unknown, cover: boolean) => {
-    const presentation = await readPlayerDocument(input)
+  const auditAndApplyImportedPresentation = async (presentation: PlayerDocument, cover: boolean) => {
     if (!presentation.slides.length) {
       message.error('文稿中没有可导入的幻灯片')
       return
@@ -691,21 +682,19 @@ export default () => {
   // JSON and external consumers use the exact same parser/schema gate from the package.
   const importJSON = async (files: FileList | File[], cover = false) => {
     try {
-      await auditAndApplyImportedPresentation(files[0], cover)
+      await auditAndApplyImportedPresentation(await readPlayerDocument(files[0]), cover)
     }
     catch {
       message.error('无法正确读取 / 解析该 JSON，或文稿版本不受支持')
     }
   }
 
-  // 导入pptist文件
-  const importSpecificFile = async (files: FileList | File[], cover = false) => {
+  const importXSlide = async (files: FileList | File[], cover = false) => {
     try {
-      const encrypted = await files[0].text()
-      await auditAndApplyImportedPresentation(decrypt(encrypted), cover)
+      if (files[0]) await auditAndApplyImportedPresentation(await readXSlideFile(files[0]), cover)
     }
     catch {
-      message.error('无法正确读取 / 解析该文件')
+      message.error('无法打开原稿，请检查文件完整性和文稿版本')
     }
   }
 
@@ -1019,7 +1008,7 @@ export default () => {
         if (choice === 'cancel') return
         if (choice === 'confirm') {
           try {
-            await auditAndApplyImportedPresentation(arrayBuffer, cover)
+            await auditAndApplyImportedPresentation(await readPlayerDocument(arrayBuffer), cover)
           }
           catch {
             message.error('无法恢复互动原稿，请重新导入并选择“读取 PPTX 版面”')
@@ -1046,7 +1035,7 @@ export default () => {
       }
       await materializePptxMedia(json)
       if (json.usedFonts?.length) loadGoogleFonts(json.usedFonts)
-      const replacing = cover || canReplaceCanvas()
+      const replacing = cover || isEmptySlide.value
       const fit = replacing ? null : fitPptxPage(width, height, viewportSize.value, viewportSize.value * viewportRatio.value)
       const ratio = fit?.ratio ?? (fixedViewport ? viewportSize.value / width : 96 / 72)
       const aspectRatio = getAspectRatio(width, height)
@@ -1703,7 +1692,7 @@ export default () => {
               if (sourceShapeId && slide.elements.length > groupFirstElementIndex) {
                 pptxGroupIdMap.set(sourceShapeId, groupId)
               }
-              // PPTist currently has one flat groupId level. Nested PPTX groups
+              // XSlide currently has one flat groupId level. Nested PPTX groups
               // therefore resolve to their outer visible group instead of
               // producing an animation target with no rendered members.
               for (const nestedSourceId of pptxGroupIdMap.keys()) {
@@ -1826,7 +1815,7 @@ export default () => {
   }
 
   return {
-    importSpecificFile,
+    importXSlide,
     importJSON,
     importPPTXFile,
     exporting,

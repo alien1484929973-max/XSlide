@@ -56,7 +56,7 @@ export const HOTKEY_DOC: HotkeyItem[] = [
       { label: '多选', value: '按住 Ctrl 或 Shift' },
       { label: '打开搜索替换', value: 'Ctrl + F' },
       { label: '打印', value: 'Ctrl + P' },
-      { label: '保存到云端', value: 'Ctrl + S' },
+      { label: '保存文稿', value: 'Ctrl + S' },
       { label: '关闭弹窗', value: 'ESC' },
     ],
   },

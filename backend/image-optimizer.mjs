@@ -1,4 +1,5 @@
 import sharp from 'sharp'
+import { envValue } from './env.mjs'
 
 const boundedInteger = (value, fallback, min, max) => {
   const number = Number(value)
@@ -15,9 +16,9 @@ const imageError = cause => {
 // Work on the upload bytes, so browser imports and agent uploads use the same policy.
 // Animated originals stay intact: silently flattening a GIF would change the slide.
 export const optimizeImageUpload = async (input, options = {}) => {
-  const maxDimension = boundedInteger(options.maxDimension ?? process.env.PPTIST_IMAGE_MAX_DIMENSION, 2560, 256, 8192)
-  const quality = boundedInteger(options.quality ?? process.env.PPTIST_IMAGE_WEBP_QUALITY, 84, 1, 100)
-  const maxPixels = boundedInteger(options.maxPixels ?? process.env.PPTIST_IMAGE_MAX_PIXELS, 40_000_000, 1, 100_000_000)
+  const maxDimension = boundedInteger(options.maxDimension ?? envValue('IMAGE_MAX_DIMENSION'), 2560, 256, 8192)
+  const quality = boundedInteger(options.quality ?? envValue('IMAGE_WEBP_QUALITY'), 84, 1, 100)
+  const maxPixels = boundedInteger(options.maxPixels ?? envValue('IMAGE_MAX_PIXELS'), 40_000_000, 1, 100_000_000)
   // The existing media endpoint accepts BMP, which libvips cannot decode. Keep a
   // bounded BMP intact instead of turning a previously valid upload into an error.
   if (input.length >= 26 && input.toString('ascii', 0, 2) === 'BM') {

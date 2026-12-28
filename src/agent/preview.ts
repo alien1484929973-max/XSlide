@@ -1,5 +1,5 @@
 import { toPng } from 'html-to-image'
-import { createPresentationPlayer } from 'pptist-presentation-player'
+import { createPresentationPlayer } from 'xslide-presentation-player'
 import type { PresentationContent } from '@/types/cloud'
 import { createExportImageResolver } from '@/utils/exportImage'
 import { AgentEditError } from './operations'
@@ -38,10 +38,10 @@ export const renderAgentPreview = async (source: PresentationContent, params: { 
     await Promise.all([...host.querySelectorAll('img')].map(image => image.decode().catch(() => {
       issues.push(`Image failed: ${image.getAttribute('src')?.slice(0, 100)}`)
     })))
-    const canvas = host.querySelector<HTMLElement>('.pptist-player-canvas')!
+    const canvas = host.querySelector<HTMLElement>('.xslide-player-canvas')!
     const textOverflowElementIds: string[] = []
-    for (const root of host.querySelectorAll<HTMLElement>('[data-pptist-element-id]')) {
-      const content = root.querySelector<HTMLElement>('.pptist-player-text,.pptist-player-shape-text')
+    for (const root of host.querySelectorAll<HTMLElement>('[data-xslide-element-id]')) {
+      const content = root.querySelector<HTMLElement>('.xslide-player-text,.xslide-player-shape-text')
       if (!content) continue
       const range = document.createRange()
       range.selectNodeContents(content)
@@ -49,9 +49,9 @@ export const renderAgentPreview = async (source: PresentationContent, params: { 
       const rootBounds = root.getBoundingClientRect()
       // Shapes intentionally render their text through a separate SVG transform.
       // Measure its paint box, not the shape's local path box.
-      const bounds = content.classList.contains('pptist-player-shape-text') ? content.getBoundingClientRect() : textBounds
+      const bounds = content.classList.contains('xslide-player-shape-text') ? content.getBoundingClientRect() : textBounds
       const outside = bounds.bottom > rootBounds.bottom + 1 || bounds.top < rootBounds.top - 1 || bounds.right > rootBounds.right + 1 || bounds.left < rootBounds.left - 1
-      if (outside || content.scrollWidth > content.clientWidth + 1) textOverflowElementIds.push(root.dataset.pptistElementId!)
+      if (outside || content.scrollWidth > content.clientWidth + 1) textOverflowElementIds.push(root.dataset.xslideElementId!)
       range.detach()
     }
     const image = await toPng(canvas, {

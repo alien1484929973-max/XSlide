@@ -5,7 +5,7 @@
     <Editor v-else-if="_isPC" />
     <Mobile v-else />
   </template>
-  <FullscreenSpin tip="正在加载云文稿 ..." v-else loading :mask="false" />
+  <FullscreenSpin tip="正在加载文稿…" v-else loading :mask="false" />
 </template>
 
 <script lang="ts" setup>
@@ -13,7 +13,7 @@ import { onBeforeUnmount, onMounted } from 'vue'
 import { storeToRefs } from 'pinia'
 import { nanoid } from 'nanoid'
 import { useScreenStore, useMainStore, useSlidesStore, useDocumentsStore } from '@/store'
-import { LOCALSTORAGE_KEY_DISCARDED_DB } from '@/configs/storage'
+import { LOCALSTORAGE_KEY_DISCARDED_DB, discardedSessionIds } from '@/configs/storage'
 import { deleteDiscardedDB } from '@/utils/database'
 import { isPC } from '@/utils/common'
 import { startLocalAgent } from '@/agent/bridge'
@@ -64,13 +64,7 @@ window.addEventListener('beforeunload', event => {
 
 // 应用注销时向 localStorage 中记录下本次 indexedDB 的数据库ID，用于之后清除数据库
 window.addEventListener('beforeunload', () => {
-  const discardedDB = localStorage.getItem(LOCALSTORAGE_KEY_DISCARDED_DB)
-  const discardedDBList: string[] = discardedDB ? JSON.parse(discardedDB) : []
-
-  discardedDBList.push(databaseId.value)
-
-  const newDiscardedDB = JSON.stringify(discardedDBList)
-  localStorage.setItem(LOCALSTORAGE_KEY_DISCARDED_DB, newDiscardedDB)
+  localStorage.setItem(LOCALSTORAGE_KEY_DISCARDED_DB, JSON.stringify([...discardedSessionIds(), databaseId.value]))
 })
 </script>
 

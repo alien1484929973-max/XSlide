@@ -22,7 +22,7 @@
               }">
                 <span class="icon"><i-custom:file-ppt /></span>
                 <span class="label">PPTX</span>
-                <span class="sub-label">（仅供测试）</span>
+                <span class="sub-label">WPS / Office</span>
               </FileInput>
               <FileInput class="import-block" accept=".json" @change="files => {
                 importJSON(files)
@@ -30,15 +30,15 @@
               }">
                 <span class="icon"><i-custom:file-jpg /></span>
                 <span class="label">JSON</span>
-                <span class="sub-label">（仅供测试）</span>
+                <span class="sub-label">文稿数据</span>
               </FileInput>
-              <FileInput class="import-block" accept=".pptist" @change="files => {
-                importSpecificFile(files)
+              <FileInput class="import-block" accept=".xslide,.pptist" @change="files => {
+                importXSlide(files)
                 mainMenuVisible = false
               }">
-                <span class="icon"><i-custom:file-pptist /></span>
-                <span class="label">PPTIST</span>
-                <span class="sub-label">（专属格式）</span>
+                <span class="icon"><i-custom:file-xslide /></span>
+                <span class="label">XSlide</span>
+                <span class="sub-label">兼容旧版</span>
               </FileInput>
             </div>
           </div>
@@ -48,12 +48,16 @@
           <PopoverMenuItem class="popover-menu-item" @click="confirmResetSlides()"><i-icon-park-outline:refresh class="icon" /> 重置幻灯片</PopoverMenuItem>
           <PopoverMenuItem class="popover-menu-item" @click="openMarkupPanel(); mainMenuVisible = false"><i-icon-park-outline:mark class="icon" /> 幻灯片类型标注</PopoverMenuItem>
           <PopoverMenuItem class="popover-menu-item" @click="mainMenuVisible = false; hotkeyDrawerVisible = true"><i-icon-park-outline:command class="icon" /> 快捷操作</PopoverMenuItem>
-          <PopoverMenuItem class="popover-menu-item" @click="goLink('https://github.com/pipipi-pikachu/PPTist/issues')"><i-icon-park-outline:comment class="icon" /> 意见反馈</PopoverMenuItem>
-          <PopoverMenuItem class="popover-menu-item" @click="goLink('https://github.com/pipipi-pikachu/PPTist/blob/master/doc/Q&A.md')"><i-icon-park-outline:helpcenter class="icon" /> 常见问题</PopoverMenuItem>
+          <PopoverMenuItem class="popover-menu-item" @click="goLink('https://github.com/alien1484929973-max/XSlide/issues')"><i-icon-park-outline:comment class="icon" /> 意见反馈</PopoverMenuItem>
+          <PopoverMenuItem class="popover-menu-item" @click="goLink('https://github.com/alien1484929973-max/XSlide/blob/main/README_zh.md')"><i-icon-park-outline:helpcenter class="icon" /> 使用指南</PopoverMenuItem>
           <Divider :margin="10" />
           <div class="statement">编辑后请点击“保存”或使用 Ctrl / Command + S</div>
         </template>
-        <div class="menu-item"><i-icon-park-outline:hamburger-button class="icon" /></div>
+        <button class="menu-item brand" aria-label="XSlide 文件菜单">
+          <img src="/xslide.svg" width="23" height="23" alt="" />
+          <strong>XSlide</strong>
+          <i-icon-park-outline:down />
+        </button>
       </Popover>
 
       <div
@@ -116,7 +120,7 @@
       <div class="menu-item" v-tooltip="'导出'" @click="setDialogForExport('pptx')">
         <i-icon-park-outline:download class="icon" />
       </div>
-      <a class="github-link" v-tooltip="'查看当前运行版本源码'" href="https://github.com/alien1484929973-max/PPTist" target="_blank">
+      <a class="github-link" v-tooltip="'查看当前运行版本源码'" href="https://github.com/alien1484929973-max/XSlide" target="_blank" rel="noopener">
         <div class="menu-item"><i-icon-park-outline:github class="icon" /></div>
       </a>
     </div>
@@ -144,6 +148,7 @@ import useImport from '@/hooks/useImport'
 import useSlideHandler from '@/hooks/useSlideHandler'
 import type { DialogForExportTypes } from '@/types/export'
 import modal from '@/utils/modal'
+import { isLocalEditor } from '@/configs/storage'
 
 import HotkeyDoc from './HotkeyDoc.vue'
 import FileInput from '@/components/FileInput.vue'
@@ -163,7 +168,7 @@ const { title } = storeToRefs(slidesStore)
 const { showAIWorkspace } = storeToRefs(mainStore)
 const { saveLabel, saveStatus, dirty, lastSavedAt } = storeToRefs(documentsStore)
 const { enterScreening, enterScreeningFromStart } = useScreening()
-const { importSpecificFile, importPPTXFile, importJSON, exporting } = useImport()
+const { importXSlide, importPPTXFile, importJSON, exporting } = useImport()
 const { resetSlides } = useSlideHandler()
 
 const mainMenuVisible = ref(false)
@@ -193,7 +198,7 @@ const handleUpdateTitle = () => {
 }
 
 const goLink = (url: string) => {
-  window.open(url)
+  window.open(url, '_blank', 'noopener')
   mainMenuVisible.value = false
 }
 
@@ -212,13 +217,13 @@ const openAIPPTDialog = () => {
 
 const manualSave = async () => {
   if (saveStatus.value === 'conflict') {
-    if (await modal.confirm('云端文稿已经更新。是否放弃当前未保存修改并重新加载？', { title: '版本冲突', okText: '放弃并重新加载' })) {
+    if (await modal.confirm('其他窗口已更新文稿。是否放弃当前未保存修改并重新加载？', { title: '版本冲突', okText: '放弃并重新加载' })) {
       await documentsStore.reloadActiveDocument()
     }
     return
   }
   if ((!dirty.value && saveStatus.value !== 'error') || saveStatus.value === 'saving') return
-  if (await documentsStore.retrySave()) message.success('文稿已保存到云端')
+  if (await documentsStore.retrySave()) message.success(isLocalEditor() ? '文稿已保存到本机' : '文稿已保存到云端')
   else message.error(documentsStore.error || '保存失败')
 }
 </script>
@@ -265,6 +270,18 @@ const manualSave = async () => {
 
   &:hover {
     background-color: #f1f1f1;
+  }
+}
+.brand {
+  padding: 0 7px;
+  gap: 6px;
+  background: transparent;
+  color: #222d3f;
+  border: 0;
+  font: inherit;
+  strong { font-size: 15px; }
+  @media (max-width: 1000px) {
+    strong { display: none; }
   }
 }
 .cloud-library {
@@ -450,7 +467,7 @@ const manualSave = async () => {
   }
   .title-text {
     min-width: 20px;
-    max-width: 400px;
+    max-width: clamp(90px, 25vw, 400px);
     line-height: 30px;
     padding: 0 6px;
     border-radius: $borderRadius;

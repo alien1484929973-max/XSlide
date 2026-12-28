@@ -6,7 +6,7 @@ import message from '@/utils/message'
 
 export default () => {
   const { createImageElement, createVideoElement, createAudioElement } = useCreateElement()
-  const { importSpecificFile, importPPTXFile } = useImport()
+  const { importXSlide, importPPTXFile } = useImport()
   const { upload, uploadImage } = useMediaUpload()
 
   const pasteDataTransfer = (dataTransfer: DataTransfer) => {
@@ -60,10 +60,10 @@ export default () => {
         const unknownFile = dataTransferFirstItem.getAsFile()
 
         if (unknownFile && unknownFile.name) {
-          const ext = unknownFile.name.split('.').pop() || ''
+          const ext = unknownFile.name.split('.').pop()?.toLowerCase() || ''
 
-          if (ext === 'pptist') {
-            importSpecificFile([unknownFile])
+          if (ext === 'xslide' || ext === 'pptist') {
+            importXSlide([unknownFile])
             isFile = true
           }
         }

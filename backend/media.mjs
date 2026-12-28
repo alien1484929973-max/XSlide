@@ -1,34 +1,35 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { optimizeImageUpload, readSizedUpload } from './image-optimizer.mjs'
+import { cloudConfigPath, envSource, envValue } from './env.mjs'
 
-const apiBase = process.env.PPTIST_MEDIA_API_BASE || 'https://media.kjxs.site/api'
-const publicBase = process.env.PPTIST_MEDIA_PUBLIC_BASE || 'https://media.kjxs.site'
+const apiBase = envValue('MEDIA_API_BASE') || 'https://media.kjxs.site/api'
+const publicBase = envValue('MEDIA_PUBLIC_BASE') || 'https://media.kjxs.site'
 
 const MEDIA_KINDS = {
   image: {
     directory: 'images',
-    maxBytes: Number(process.env.PPTIST_MEDIA_MAX_IMAGE_BYTES || 25 * 1024 * 1024),
+    maxBytes: Number(envValue('MEDIA_MAX_IMAGE_BYTES') || 25 * 1024 * 1024),
     extensions: new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif']),
   },
   svg: {
     directory: 'svg',
-    maxBytes: Number(process.env.PPTIST_MEDIA_MAX_SVG_BYTES || 5 * 1024 * 1024),
+    maxBytes: Number(envValue('MEDIA_MAX_SVG_BYTES') || 5 * 1024 * 1024),
     extensions: new Set(['svg']),
   },
   audio: {
     directory: 'audio',
-    maxBytes: Number(process.env.PPTIST_MEDIA_MAX_AUDIO_BYTES || 200 * 1024 * 1024),
+    maxBytes: Number(envValue('MEDIA_MAX_AUDIO_BYTES') || 200 * 1024 * 1024),
     extensions: new Set(['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac', 'wma']),
   },
   video: {
     directory: 'video',
-    maxBytes: Number(process.env.PPTIST_MEDIA_MAX_VIDEO_BYTES || 2 * 1024 * 1024 * 1024),
+    maxBytes: Number(envValue('MEDIA_MAX_VIDEO_BYTES') || 2 * 1024 * 1024 * 1024),
     extensions: new Set(['mp4', 'webm', 'mov', 'm4v', 'avi', 'wmv']),
   },
   poster: {
     directory: 'posters',
-    maxBytes: Number(process.env.PPTIST_MEDIA_MAX_IMAGE_BYTES || 25 * 1024 * 1024),
+    maxBytes: Number(envValue('MEDIA_MAX_IMAGE_BYTES') || 25 * 1024 * 1024),
     extensions: new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif']),
   },
 }
@@ -63,11 +64,11 @@ const publicMediaUrl = path => `${normalizeBase(publicBase)}/${encodeMediaPath(p
 let cachedSecret
 const credentialSecret = () => {
   if (cachedSecret) return cachedSecret
-  let secret = process.env.PPTIST_MEDIA_CREDENTIAL_SECRET || ''
+  const { value, file } = envSource('MEDIA_CREDENTIAL_SECRET')
+  let secret = value || ''
   if (!secret) {
-    const file = process.env.PPTIST_MEDIA_CREDENTIAL_SECRET_FILE || '/etc/pptist-cloud/media-credential-secret'
     try {
-      secret = readFileSync(file, 'utf8').trim()
+      secret = readFileSync(file || cloudConfigPath('media-credential-secret'), 'utf8').trim()
     }
     catch {
       const error = new Error('media_credential_secret_missing')
@@ -204,7 +205,7 @@ const ensureMediaPrefix = async (pool, user, documentId) => {
   }
   if (document.media_prefix) return document.media_prefix
 
-  const prefix = `pptist/${slug(user.username, `user-${user.id}`)}/ppt-${documentId.slice(0, 8)}`
+  const prefix = `xslide/${slug(user.username, `user-${user.id}`)}/ppt-${documentId.slice(0, 8)}`
   const updated = await pool.query(`
     UPDATE presentations SET media_prefix = $1
     WHERE id = $2 AND user_id = $3 AND media_prefix IS NULL AND deleted_at IS NULL

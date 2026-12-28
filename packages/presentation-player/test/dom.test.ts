@@ -70,6 +70,10 @@ test('standalone DOM package renders all formal element families without Vue', a
   })
 
   assert.equal(host.querySelectorAll('[data-pptist-element-id]').length, 9)
+  assert.equal(host.querySelectorAll('[data-xslide-element-id][data-pptist-element-id]').length, 9)
+  assert.ok(host.querySelector('.xslide-player-viewport.pptist-player-viewport .xslide-player-canvas.pptist-player-canvas'))
+  assert.equal(host.querySelector('[data-xslide-slide-id="one"] .xslide-player-text')?.textContent, 'Hello')
+  assert.ok(host.ownerDocument.getElementById('xslide-presentation-player-styles'))
   assert.equal(host.querySelector('.pptist-player-text')?.textContent, 'Hello')
   assert.equal((host.querySelector('.pptist-player-text p') as HTMLElement).style.visibility, 'hidden')
   assert.match((host.querySelector('.pptist-player-image') as HTMLElement).style.clipPath, /polygon/)
@@ -83,6 +87,41 @@ test('standalone DOM package renders all formal element families without Vue', a
   player.destroy()
   assert.equal(host.querySelector('.pptist-player-viewport'), null)
   await window.happyDOM.abort()
+})
+
+test('new and legacy host selectors both suppress click, key and wheel navigation', async () => {
+  const { window, host } = installDom()
+  const { createPresentationPlayer, resolvePlayerWheelIntent } = await import('../src/index')
+  host.classList.add('pptist-player-host', 'existing')
+  const player = createPresentationPlayer(host, {
+    width: 1000, height: 562.5,
+    slides: [{ id: 'one', elements: [] }, { id: 'two', elements: [] }],
+  }, { className: 'existing extra', clickToAdvance: true, wheel: true })
+  try {
+    assert.ok(host.matches('.xslide-player-host.pptist-player-host.existing.extra'))
+    const viewport = host.querySelector<HTMLElement>('.xslide-player-viewport')!
+    for (const prefix of ['xslide', 'pptist']) {
+      const region = host.ownerDocument.createElement('div')
+      region.setAttribute(`data-${prefix}-no-advance`, '')
+      viewport.appendChild(region)
+      assert.equal(resolvePlayerWheelIntent(region, viewport, 0, 45), 'interactive')
+      region.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, button: 0 }) as unknown as Event)
+      region.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, key: 'ArrowRight' }) as unknown as Event)
+      await new Promise(resolve => setTimeout(resolve, 0))
+      assert.equal(player.state.slideIndex, 0)
+      region.removeAttribute(`data-${prefix}-no-advance`)
+      region.setAttribute(`data-${prefix}-scroll`, 'true')
+      assert.equal(resolvePlayerWheelIntent(region, viewport, 0, 45), 'contain')
+      region.setAttribute(`data-${prefix}-overscroll`, 'handoff')
+      assert.equal(resolvePlayerWheelIntent(region, viewport, 0, 45), 'player')
+    }
+  }
+  finally {
+    player.destroy()
+    await window.happyDOM.abort()
+  }
+  assert.ok(host.matches('.pptist-player-host.existing'))
+  assert.equal(host.matches('.xslide-player-host,.extra'), false)
 })
 
 test('tables render distinct row heights and fall back for legacy or missing entries', async () => {
@@ -363,7 +402,7 @@ test('custom renderers can embed host webpage elements and release their resourc
 test('imported block arrows expose their geometric head interval to wipe playback', async () => {
   const { window, host } = installDom()
   const { createPresentationPlayer } = await import('../src/index')
-  const { measureDomAnimationWipeSnap } = await import('@pptist/presentation-core')
+  const { measureDomAnimationWipeSnap } = await import('@xslide/presentation-core')
   const player = createPresentationPlayer(host, {
     width: 1280,
     height: 720,
@@ -403,12 +442,18 @@ test('imported block arrows expose their geometric head interval to wipe playbac
 
   const root = host.querySelector('[data-pptist-element-id="arrow"]') as HTMLElement
   assert.equal(root.dataset.pptistArrowDirection, 'right')
+  assert.equal(root.dataset.xslideArrowDirection, 'right')
+  assert.equal(root.dataset.xslideArrowHeadBase, root.dataset.pptistArrowHeadBase)
   assert.ok(Math.abs(Number(root.dataset.pptistArrowHeadBase) - (49.33995 / 64.65)) < 0.000001)
   const snap = measureDomAnimationWipeSnap([root], 'left')
   assert.ok(snap)
   assert.ok(Math.abs(snap.start - (49.33995 / 64.65)) < 0.000001)
   assert.equal(snap.end, 1)
   assert.deepEqual(measureDomAnimationWipeSnap([root], 'up'), undefined)
+  const legacyArrow = root.cloneNode(true) as HTMLElement
+  legacyArrow.removeAttribute('data-xslide-arrow-direction')
+  legacyArrow.removeAttribute('data-xslide-arrow-head-base')
+  assert.deepEqual(measureDomAnimationWipeSnap([legacyArrow], 'left'), snap)
 
   const group = root.ownerDocument.createElement('div')
   group.appendChild(root.cloneNode(true))
@@ -790,7 +835,8 @@ test('widget whole and internal animations share steps and restore their state o
         mounts += 1
         for (const name of ['title', 'chart']) {
           const part = content.ownerDocument.createElement('div')
-          part.dataset.pptistWidgetPart = name
+          if (name === 'title') part.dataset.xslideWidgetPart = name
+          else part.dataset.pptistWidgetPart = name
           part.textContent = name
           content.appendChild(part)
         }
@@ -802,7 +848,7 @@ test('widget whole and internal animations share steps and restore their state o
   assert.deepEqual(occurrence.animationParts, ['title', 'chart'])
   assert.equal(occurrence.animationId, 'whole')
   const player = createPresentationPlayer(host, document, { widgets })
-  const part = (name: string) => host.querySelector<HTMLElement>(`[data-pptist-widget-part="${name}"]`)!
+  const part = (name: string) => host.querySelector<HTMLElement>(`[data-xslide-widget-part="${name}"],[data-pptist-widget-part="${name}"]`)!
   assert.equal(mounts, 1)
   assert.equal((host.querySelector('[data-pptist-element-id="widget"]') as HTMLElement).style.visibility, 'hidden')
   assert.equal(part('title').style.visibility, 'hidden')

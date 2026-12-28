@@ -26,17 +26,16 @@
     :closeOnEsc="false"
     :width="width"
     closeButton
-    :wrapStyle="{ opacity: showAIPPTDialog === 'running' ? 0 : 1 }"
     @closed="closeAIPPTDialog()"
   >
-    <AIPPTDialog />
+    <AIPPTDialog v-if="showAIPPTDialog" />
   </Modal>
 
   <DocumentManager v-model:visible="documentManagerVisible" :width="width" />
 </template>
 
 <script lang="ts" setup>
-import { onMounted, ref, useTemplateRef } from 'vue'
+import { defineAsyncComponent, onMounted, ref, useTemplateRef } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useMainStore, useSlidesStore } from '@/store'
 import useLoadSlides from '@/hooks/useLoadSlides'
@@ -45,8 +44,9 @@ import type { Mode } from '@/types/mobile'
 import ThumbnailSlide from '@/views/components/ThumbnailSlide/index.vue'
 import Divider from '@/components/Divider.vue'
 import Modal from '@/components/Modal.vue'
-import AIPPTDialog from '../Editor/AIPPTDialog.vue'
 import DocumentManager from '@/views/Cloud/DocumentManager.vue'
+
+const AIPPTDialog = defineAsyncComponent(() => import('../Editor/AIPPTDialog.vue'))
 
 defineProps<{
   changeMode: (mode: Mode) => void

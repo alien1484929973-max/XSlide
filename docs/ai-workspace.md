@@ -8,7 +8,7 @@
 
 在本地编辑器的顶部打开“AI 创作”，工作区位于画布和属性工具右侧：
 
-- **新建 PPT**：接收自然语言主题与要求，生成完整的原生 PPTist 草稿；预览后创建独立文稿，
+- **新建 PPT**：接收自然语言主题与要求，生成完整的原生 XSlide 草稿；预览后创建独立文稿，
   不覆盖原稿。文字、形状、表格、图表等仍为可编辑元素。
 - **修改当前页**：发送当前页、画布与主题上下文，返回既有智能体协议允许的页面/元素操作。
 - **修改选中元素**：发送当前页中的选中元素，额外限制模型不得增删页面、改变未选元素或
@@ -16,7 +16,7 @@
 - 生成结果先经正式文稿校验和正式播放器 PNG 预览，再由用户点击应用；修改整批为一次撤销。
   保存仍沿用文稿 revision 乐观锁，不由模型直接写文件或数据库。
 
-旧 AIPPT 模板生成入口和智能体 CLI 保持原行为。AI 工作区目前只由本地回环服务提供，云端
+模板生成入口独立于 AI 创作。模板返回的 JSONL 完整解析后一次应用，默认追加到已有课件。AI 工作区目前只由本地回环服务提供，云端
 `backend/index.mjs` 没有模型接口或模型凭据，也没有把本地功能宣称为已部署云服务。
 
 ## 模型配置
@@ -37,13 +37,13 @@
 媒体凭据相同。浏览器只能读取脱敏状态。也可在服务启动前设置：
 
 ```powershell
-$env:PPTIST_AI_BASE_URL = 'https://provider.example/v1'
-$env:PPTIST_AI_MODEL = 'model-id'
-$env:PPTIST_AI_API_KEY_FILE = 'path-to-private-key-file'
+$env:XSLIDE_AI_BASE_URL = 'https://provider.example/v1'
+$env:XSLIDE_AI_MODEL = 'model-id'
+$env:XSLIDE_AI_API_KEY_FILE = 'path-to-private-key-file'
 npm run local:start
 ```
 
-也支持 `PPTIST_AI_API_KEY` 环境变量，但私有 Key 文件优先。不要把 Key 写入仓库、文稿、命令参数
+也支持 `XSLIDE_AI_API_KEY` 环境变量，同一前缀下直接值优先。不要把 Key 写入仓库、文稿、命令参数
 或截图。模型上下文会包含用户指令和所选页面/元素；不要发送学生个人资料或保密课件。
 
 ## 架构和决策

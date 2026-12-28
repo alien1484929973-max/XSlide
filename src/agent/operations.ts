@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid'
-import { CURRENT_PRESENTATION_SCHEMA_VERSION } from '@pptist/presentation-core'
-import { validatePlayerDocument } from 'pptist-presentation-player'
+import { CURRENT_PRESENTATION_SCHEMA_VERSION } from '@xslide/presentation-core'
+import { validatePlayerDocument } from 'xslide-presentation-player'
 import type { PresentationContent } from '@/types/cloud'
 import type { PPTElement, Slide } from '@/types/slides'
 import { detachMovedLineConnections, resolveLineConnections } from '@/utils/element'

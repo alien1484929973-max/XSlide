@@ -1,4 +1,4 @@
-# @pptist/presentation-core
+# @xslide/presentation-core
 
 Framework-independent presentation primitives shared by the PPTist editor and
 the future standalone player.

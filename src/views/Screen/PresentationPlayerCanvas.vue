@@ -1,6 +1,6 @@
 <template>
   <div class="screen-slide-list presentation-player-canvas" ref="hostRef">
-    <div class="presentation-player-error" data-pptist-no-advance v-if="errorMessage">
+    <div class="presentation-player-error" data-xslide-no-advance v-if="errorMessage">
       <strong>播放器加载失败</strong>
       <span>{{ errorMessage }}</span>
     </div>
@@ -18,7 +18,7 @@ import {
   type PlayerNavigation,
   type PresentationWidgetRegistry,
   type PresentationPlayer,
-} from 'pptist-presentation-player'
+} from 'xslide-presentation-player'
 import { serializePresentation } from '@/utils/presentation'
 
 const emit = defineEmits<{

@@ -1,5 +1,5 @@
 <template>
-  <div class="pptist-editor">
+  <div class="xslide-editor">
     <EditorHeader class="layout-header" />
     <div class="layout-content">
       <Thumbnails class="layout-content-left" />
@@ -40,10 +40,9 @@
     :closeOnClickMask="false"
     :closeOnEsc="false"
     closeButton
-    :wrapStyle="{ opacity: showAIPPTDialog === 'running' ? 0 : 1 }"
     @closed="closeAIPPTDialog()"
   >
-    <AIPPTDialog />
+    <AIPPTDialog v-if="showAIPPTDialog" />
   </Modal>
 </template>
 
@@ -97,7 +96,7 @@ usePasteEvent()
 </script>
 
 <style lang="scss" scoped>
-.pptist-editor {
+.xslide-editor {
   height: 100%;
 }
 .layout-header {

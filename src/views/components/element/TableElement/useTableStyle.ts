@@ -1,5 +1,5 @@
 import { ref, watch, type CSSProperties, type Ref } from 'vue'
-import { presentationTableRowHeight } from '@pptist/presentation-core'
+import { presentationTableRowHeight } from '@xslide/presentation-core'
 import type { PPTElementOutline, TableCellStyle, TableTheme, TextInset } from '@/types/slides'
 import { getTableSubThemeColor } from '@/utils/element'
 

@@ -1,4 +1,4 @@
-import { presentationTableText } from '@pptist/presentation-core'
+import { presentationTableText } from '@xslide/presentation-core'
 import { DOMParser, DOMSerializer, Schema, type Mark, type Node } from 'prosemirror-model'
 import type { EditorState } from 'prosemirror-state'
 import { closeHistory } from 'prosemirror-history'

@@ -1,4 +1,4 @@
-# PPTist 开发指南
+# XSlide 开发指南
 
 本指南描述当前仓库的实际工程结构、数据流和开发约束，面向开发人员和后续 AI。
 项目功能介绍见 [`README_zh.md`](../README_zh.md)，生产部署见
@@ -6,9 +6,11 @@
 
 XSlide 的合并基线、运行方式和实测结果见[上游合并与验收](./upstream-integration.md)。
 
+独立开发分支为 `main`，仓库、入口与老文稿迁移详见 [XSlide 使用与迁移](./xslide.md)。`npm test` 先构建播放器，再验证四组测试。导出选页由 `serializePresentation(selection)` 统一生成，原稿、模板和 PPTX 读取共用播放器校验。
+
 ## 1. 项目总览
 
-PPTist 是一个 Vue 3 + TypeScript 的 Web 幻灯片编辑器。本 Fork 额外包含：
+XSlide 是一个 Vue 3 + TypeScript 的 Web 幻灯片编辑器。独立维护的功能包括以下几项。
 
 - 单用户云文稿、PostgreSQL 持久化、Session 登录和乐观锁；
 - 服务端媒体代理和加密保存的媒体 API Key；
@@ -38,8 +40,8 @@ flowchart LR
   Serialize --> JSON["schemaVersion = 6 的文稿 JSON"]
   JSON --> Cloud["Cloud API / PostgreSQL JSONB"]
   JSON --> Adapter["PresentationPlayerCanvas"]
-  Adapter --> Player["pptist-presentation-player"]
-  Core["@pptist/presentation-core"] --> Store
+  Adapter --> Player["xslide-presentation-player"]
+  Core["@xslide/presentation-core"] --> Store
   Core --> Player
   PPTX["PPTX / OOXML"] --> Import["pptxtojson + 元数据解析"]
   Import --> Store
@@ -56,7 +58,7 @@ flowchart LR
   跨过三角箭头头部区间，避免矩形裁剪造成半边箭头折叠。组合、段落和普通形状保持连续擦除。
 - `backend/` 是独立 Node.js HTTP 服务：云模式保存到 PostgreSQL JSONB，本地模式以文件和 revision 保存。
 - 编辑器预览先由 `serializePresentation()` 生成正式 JSON，再通过工作区安装包
-  `pptist-presentation-player` 播放。不要在编辑器里维护第二套播放语义。
+  `xslide-presentation-player` 播放。不要在编辑器里维护第二套播放语义。
 
 ## 3. 目录地图
 
@@ -106,11 +108,11 @@ npm run dev
 
 `predev` 会先构建播放器，因此播放器源码修改能进入编辑器实际使用的 `dist` 入口。
 Vite 默认监听 `http://127.0.0.1:5173/`；端口被占用时会顺延。若端口变化，后端的
-`PPTIST_ALLOWED_ORIGIN` 也必须使用实际地址。
+`XSLIDE_ALLOWED_ORIGIN` 也必须使用实际地址。
 
 ### 4.3 启动云文稿后端
 
-编辑器当前会在启动时检查云端 Session，完整本地开发需要可访问的 PostgreSQL 和后端。
+开发云端文稿功能时需要 PostgreSQL 和云 API。日常备课和本地文件模式使用 `npm run local:start`。
 以 [`backend/local.env.example`](../backend/local.env.example) 为模板创建忽略提交的
 `backend/local.env`，填入本地数据库和密钥。
 
@@ -138,12 +140,12 @@ npm run cloud-server
 PostgreSQL 表；首次创建用户时必须提供 `scrypt$...` 格式的管理员密码哈希。
 
 无需数据库的本地使用可运行 `npm run local:start`，打开 `http://127.0.0.1:5190/`。
-文稿保存在被 Git 忽略的 `backend/data/local-editor/documents/`，CLI 由 `npm run agent -- help`
+文稿保存在被 Git 忽略的 `backend/data/local-editor/documents/`，CLI 由 `npm run xslide -- help`
 查看。首次自动构建，源码更新后先停止服务再运行 `npm run local:start -- --rebuild`。
 详细使用、连接保护和失败恢复见[本地编辑器与智能体控制](./local-agent-editor.md)。
 
 Media 公网入口由阿里云网关终止 HTTPS，经 WireGuard 复用腾讯云 `media.kjxs.top` 内网路由；
-PPTist 继续保存 `media.kjxs.site` 公开链接。2026-11-06 已完成真实 WebP 上传、外链读取和
+XSlide 继续保存 `media.kjxs.site` 公开链接。2026-11-06 已完成真实 WebP 上传、外链读取和
 带图片预览验收，拓扑、备份位置和验证记录见上述专题文档。
 
 ### 4.4 常用命令
@@ -154,7 +156,7 @@ PPTist 继续保存 `media.kjxs.site` 公开链接。2026-11-06 已完成真实 
 | `npm run cloud-server` | 启动云文稿 API |
 | `npm run local:start` / `local:stop` / `local:status` | 启动、停止或查询后台本地编辑器 |
 | `npm run local` / `local:serve` | 前台运行本地编辑器，有/无构建 |
-| `npm run agent -- help` | 查看智能体控制、上传和预览命令 |
+| `npm run xslide -- help` | 查看智能体控制、上传和预览命令 |
 | `npm run test:local` | 验证本地文件保存、图片优化和命令桥 |
 | `npm run test:core` | 运行领域核心测试 |
 | `npm run test:player` | 运行播放器单元和 DOM 测试 |
@@ -233,7 +235,7 @@ PPTist 继续保存 `media.kjxs.site` 公开链接。2026-11-06 已完成真实 
 变换的目标解除绑定。删除目标后保留端点位置。`src/utils/presentation.ts` 加载文稿时会
 清理无效绑定并解析有效连接；Pinia action 和画布预览分别更新持久状态与拖动过程。
 播放器使用保存的线条几何，不在播放中重新计算绑定。PowerPoint 标准对象只接收静态线条
-几何；本项目导出的 PPTX 内嵌完整 PPTist 文稿，可供网页播放器读取。
+几何；本项目导出的 PPTX 内嵌完整 XSlide 文稿，可供网页播放器读取。
 
 ## 6. 编辑器开发约定
 
@@ -370,7 +372,7 @@ PPTX 箭头 preset 的 `adj1` / `adj2` 必须结合形状宽高换算为编辑�
 导入还原不等于导出回写。涉及 PPTX 的问题必须分别标注“导入、编辑器渲染、播放器渲染、
 PPTX 导出”中的哪一层。
 
-标准 PPTX 导出先由 PptxGenJS 创建静态对象，并使用 `pptist:<elementId>` 对象名建立稳定映射；随后 `src/utils/pptxExport.ts` 用 JSZip 写入可兼容的 `p:transition` 和 `p:timing`。`resolvePptxExportTimeline()` 统一选择正式 `animationTimeline` 或将旧 `animations` 转换为正式时间线，并把组合动画展开到成员对象。OOXML 时间树必须保持 Office 的 `tmRoot -> mainSeq -> click group -> effect` 层级，不能退回平铺 `cTn`；触发映射为 `clickEffect`、`withEffect`、`afterEffect`，飞入方向同时写入 `presetSubtype` 和实际坐标行为。导出前必须通过 `analyzePptxExportCompatibility()` 呈现 exact/approximate/flattened/unsupported，不能静默丢弃动画。网页组件在 PowerPoint 中使用 poster 或占位图静态化，同时完整网页播放文稿写入 PPTX 包内的 `pptist/presentation.json`；包级 Content Type 和 Relationship 由 core 生成，NPM 播放器通过 `readPlayerDocument()` 提取，不能另造旁路 sidecar 文件。
+标准 PPTX 导出先由 PptxGenJS 创建静态对象，并使用 `xslide:<elementId>` 对象名建立稳定映射；随后 `src/utils/pptxExport.ts` 用 JSZip 写入可兼容的 `p:transition` 和 `p:timing`。`resolvePptxExportTimeline()` 统一选择正式 `animationTimeline` 或将旧 `animations` 转换为正式时间线，并把组合动画展开到成员对象。OOXML 时间树必须保持 Office 的 `tmRoot -> mainSeq -> click group -> effect` 层级，不能退回平铺 `cTn`；触发映射为 `clickEffect`、`withEffect`、`afterEffect`，飞入方向同时写入 `presetSubtype` 和实际坐标行为。导出前必须通过 `analyzePptxExportCompatibility()` 呈现 exact/approximate/flattened/unsupported，不能静默丢弃动画。网页组件在 PowerPoint 中使用 poster 或占位图静态化，同时完整网页播放文稿写入 PPTX 包内的 `xslide/presentation.json`；包级 Content Type 和 Relationship 由 core 生成，NPM 播放器通过 `readPlayerDocument()` 提取，不能另造旁路 sidecar 文件。
 
 编辑器未显式设置转场时沿用播放器默认的纵向 push；`no/fade/slideX/slideY` 分别导出为 PowerPoint 的 cut/fade/横向 push/纵向 push。浏览器专有的 3D、旋转和缩放转场导出为最接近的标准效果。元素的 appear/fade/wipe/fly/zoom、运动路径、旋转和缩放写入原生行为；float/bounce/pulse 等标记为近似。导入时方向优先读取 effect filter，其次读取 Office `presetSubtype`，以保证再次导出时不丢失飞入方向。
 
@@ -390,7 +392,7 @@ PPTX 导出”中的哪一层。
 
 同源网页内容使用 `PlayerOptions.widgets` 注册表。普通编辑器插入要求友好名称，并自动生成持久化的 `widgetId` 和 state key。宿主先通过 `inspectPresentationRequirements()` 取得每个 `widgetId`、友好名称、页码、元素 ID、尺寸和出现时机，再以精确 `widgetId` 注册实现；名称解析仅作为便捷回退。新建组件默认立即挂载、允许交互，并使用 `fit + contain + hidden`：固定在元素矩形内、鼠标位于组件上时不把滚轮交给播放器。插入时可开启 `document` 长页面滚动、显示滚动条及 `handoff` 边界翻页。版本和延迟挂载等高级字段保留在 schema 中供外部生成器使用。
 
-网页组件动画默认作用于整个组件。编辑器可为动画填写 `target.widgetPart`，由宿主在真实组件中同步渲染同名的 HTML `data-pptist-widget-part` 节点；同名节点共享该动画。核心时间线把整体和不同部件作为独立目标，旧文稿没有该字段时继续作用于整体。播放器在放映、后退和定位时重建部件状态；为准备初始隐藏状态，使用部件动画的组件即使配置 `onReveal` 也立即挂载。名称缺失通过 `onWidgetIssue` 报告，不能退回动画整个组件。Canvas、跨源 iframe、Shadow DOM 和异步生成的内部节点不在此 DOM 目标协议内。标准 PPTX 不支持组件内部动画，兼容性报告将其标为 unsupported，嵌入的网页文稿保留完整数据。
+网页组件动画默认作用于整个组件。编辑器可为动画填写 `target.widgetPart`，由宿主在真实组件中同步渲染同名的 HTML `data-xslide-widget-part` 节点；同名节点共享该动画。核心时间线把整体和不同部件作为独立目标，旧文稿没有该字段时继续作用于整体。播放器在放映、后退和定位时重建部件状态；为准备初始隐藏状态，使用部件动画的组件即使配置 `onReveal` 也立即挂载。名称缺失通过 `onWidgetIssue` 报告，不能退回动画整个组件。Canvas、跨源 iframe、Shadow DOM 和异步生成的内部节点不在此 DOM 目标协议内。标准 PPTX 不支持组件内部动画，兼容性报告将其标为 unsupported，嵌入的网页文稿保留完整数据。
 
 根应用依赖的是播放器正式包名和已构建 `dist`，而不是 Vite 源码别名。因此修改播放器后，
 在浏览器检查前至少执行：
@@ -466,33 +468,8 @@ dist/
 └── backend/                # 生产 Node.js 后端源码
 ```
 
-GitHub Actions：
-
-- 推送 `master`：Node.js 22 构建并发布 `dist/public` 到 GitHub Pages；
-- 推送 `presentation-player-v*` 标签：测试、打包、通过 npm Trusted Publishing 发布播放器并创建 GitHub Release；
-- 手动运行播放器工作流：只执行测试和打包，不发布 npm。
-
-首次发布前需要在 npm 包设置中添加 GitHub Actions Trusted Publisher：仓库所有者填写
-`alien1484929973-max`，仓库填写 `PPTist`，工作流文件填写
-`release-presentation-player.yml`。配置完成后无需在本机登录 npm，也不需要保存
-`NPM_TOKEN`；版本发布使用例如 `presentation-player-v0.3.0` 的 Git 标签触发。
-
-本机开发也可以使用一次性的浏览器授权建立用户级 npm 凭据：
-
-```powershell
-npm login --auth-type=web --location=user --registry=https://registry.npmjs.org/
-npm config set provenance false --location=user
-```
-
-凭据保存在用户配置文件（通常是 `C:\Users\<用户名>\.npmrc`），与当前项目目录无关；
-之后在任意 npm 项目中直接执行 `npm publish` 即可。GitHub Actions 仍通过命令行显式启用
-`--provenance`，本机发布不依赖 GitHub OIDC。
-
-如果发布返回 `EOTP`，说明 npm 仍要求交互式二次验证。此时在 npm 网页创建
-Granular Access Token，权限设为 `Read and write`，开启 `Bypass two-factor authentication`，
-并尽量限制到需要发布的包；将 token 写入用户级 `.npmrc` 的
-`//registry.npmjs.org/:_authToken=...` 配置后，任意目录都可以非交互执行 `npm publish`。
-该 token 等同发布钥匙，只应保存在本机用户配置中，并设置过期时间定期轮换。
+维护分支 `main` 不触发 Pages 部署。历史分支 `master` 保留原有的推送部署工作流。
+`release-presentation-player.yml` 支持手动测试和打包，推送 `presentation-player-v*` 标签会尝试发布 npm 并创建 GitHub Release。当前包未在本次维护中发布。首次发布前应核对包所有权、版本和仓库绑定，旧仓库与旧包的配置不适用于新名称。
 
 不要手工编辑或复用旧 `dist/` / `release/`。生产部署流程以
 [`DEPLOYMENT.md`](../DEPLOYMENT.md) 为准。

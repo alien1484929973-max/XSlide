@@ -1,4 +1,4 @@
-import type { PlayerWidgetOverscrollBehavior } from './types'
+import { INTERACTIVE_SELECTOR } from './dom'
 
 export type PlayerWheelIntent = 'player' | 'scroll' | 'contain' | 'interactive'
 
@@ -35,7 +35,7 @@ export const resolvePlayerWheelIntent = (
 
   while (current && current !== boundary) {
     const element = current as HTMLElement
-    const protocolScroll = element.dataset?.pptistScroll === 'true'
+    const protocolScroll = (element.dataset?.xslideScroll ?? element.dataset?.pptistScroll) === 'true'
     if (protocolScroll) protocolContainers.push(element)
     if (protocolScroll || hasNativeScroll(element, vertical)) scrollContainers.push(element)
     current = current.parentElement
@@ -45,11 +45,9 @@ export const resolvePlayerWheelIntent = (
     if (canScroll(container, delta, vertical)) return 'scroll'
   }
   const boundaryPolicy = protocolContainers.find(container =>
-    (container.dataset.pptistOverscroll as PlayerWidgetOverscrollBehavior | undefined) !== 'handoff')
+    (container.dataset.xslideOverscroll ?? container.dataset.pptistOverscroll) !== 'handoff')
   if (boundaryPolicy) return 'contain'
   if (protocolContainers.length) return 'player'
-  if (target.closest('[data-pptist-interactive],a,button,input,select,textarea,[contenteditable="true"],video,audio,.pptist-player-link,[data-pptist-no-advance]')) {
-    return 'interactive'
-  }
+  if (target.closest(INTERACTIVE_SELECTOR)) return 'interactive'
   return 'player'
 }

@@ -23,7 +23,7 @@ const assertContent = content => {
   }
 }
 
-const summaryOf = document => ({
+export const summaryOf = document => ({
   id: document.id,
   title: document.title,
   slideCount: document.content.slides.length,

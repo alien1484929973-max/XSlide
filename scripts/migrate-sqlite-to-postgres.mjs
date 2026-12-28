@@ -2,13 +2,14 @@ import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import pg from 'pg'
 import { ensureSchema } from '../backend/database.mjs'
+import { cloudConfigPath, envValue } from '../backend/env.mjs'
 
-const [sqlitePath, databaseUrlFile = '/etc/pptist-cloud/database-url'] = process.argv.slice(2)
+const [sqlitePath, databaseUrlFile = envValue('DATABASE_URL_FILE') || cloudConfigPath('database-url')] = process.argv.slice(2)
 if (!sqlitePath) throw new Error('usage: node scripts/migrate-sqlite-to-postgres.mjs <sqlite-path> [database-url-file]')
 
 const source = new DatabaseSync(sqlitePath, { readOnly: true })
 const { Client } = pg
-const target = new Client({ connectionString: readFileSync(databaseUrlFile, 'utf8').trim(), application_name: 'pptist-migration' })
+const target = new Client({ connectionString: readFileSync(databaseUrlFile, 'utf8').trim(), application_name: 'xslide-migration' })
 await target.connect()
 
 const sourceRows = {

@@ -179,7 +179,7 @@ const link: MarkSpec = {
       getAttrs: dom => {
         const href = (dom as HTMLElement).getAttribute('href')
         const title = (dom as HTMLElement).getAttribute('title')
-        const origin = (dom as HTMLElement).dataset.pptistLinkOrigin || null
+        const origin = (dom as HTMLElement).dataset.xslideLinkOrigin || (dom as HTMLElement).dataset.pptistLinkOrigin || null
         return { href, title, origin }
       }
     },
@@ -187,7 +187,7 @@ const link: MarkSpec = {
   toDOM: node => {
     const { origin, ...attrs } = node.attrs
     const domAttrs: Record<string, unknown> = { ...attrs }
-    if (origin) domAttrs['data-pptist-link-origin'] = origin
+    if (origin) domAttrs['data-xslide-link-origin'] = origin
     return ['a', domAttrs, 0]
   },
 }

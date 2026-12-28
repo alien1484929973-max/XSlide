@@ -80,7 +80,7 @@ const appearanceFingerprint = (element: Record<string, unknown>) => {
 }
 
 /**
- * Convert PPTist-compatible elements into the renderer-neutral candidates used
+ * Convert XSlide-compatible elements into the renderer-neutral candidates used
  * by both the Vue fallback and the standalone DOM player.
  */
 export const createPresentationMorphCandidates = <T>(elements: readonly T[]): PresentationMorphCandidate<T>[] => {

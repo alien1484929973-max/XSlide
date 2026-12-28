@@ -2,9 +2,10 @@ import { lookup } from 'node:dns/promises'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { isIP } from 'node:net'
+import { envValue } from './env.mjs'
 
-const maxBytes = Number(process.env.PPTIST_EXPORT_IMAGE_MAX_BYTES || 25 * 1024 * 1024)
-const timeoutMs = Number(process.env.PPTIST_EXPORT_IMAGE_TIMEOUT_MS || 15_000)
+const maxBytes = Number(envValue('EXPORT_IMAGE_MAX_BYTES') || 25 * 1024 * 1024)
+const timeoutMs = Number(envValue('EXPORT_IMAGE_TIMEOUT_MS') || 15_000)
 const maxRedirects = 4
 
 const exportImageError = (message, status, cause) => {
@@ -176,7 +177,7 @@ const requestImageAtAddress = (url, resolved, redirectCount) => {
       headers: {
         Accept: 'image/*',
         'Accept-Encoding': 'identity',
-        'User-Agent': 'PPTist/2.0 image exporter',
+        'User-Agent': 'XSlide/2.0 image exporter',
       },
       lookup: (_hostname, options, callback) => {
         if (options?.all) callback(null, [resolved])

@@ -4,7 +4,7 @@ import type {
   PptxElementSource,
   SlideTransition,
   TimelineTarget,
-} from '@pptist/presentation-core'
+} from '@xslide/presentation-core'
 
 export const enum ShapePathFormulasKeys {
   ROUND_RECT = 'roundRect',

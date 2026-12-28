@@ -3,11 +3,13 @@ import test from 'node:test'
 import JSZip from 'jszip'
 import {
   embedPptistPresentationDocument,
+  embedXSlidePresentationDocument,
+  PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH,
   isExplicitPresentationLink,
   migratePresentationDocument,
-  PPTIST_PPTX_EMBEDDED_DOCUMENT_CONTENT_TYPE,
-  PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH,
-  PPTIST_PPTX_EMBEDDED_DOCUMENT_RELATIONSHIP,
+  XSLIDE_PPTX_EMBEDDED_DOCUMENT_CONTENT_TYPE,
+  XSLIDE_PPTX_EMBEDDED_DOCUMENT_PATH,
+  XSLIDE_PPTX_EMBEDDED_DOCUMENT_RELATIONSHIP,
   presentationTableHeightsFromPptx,
   presentationTableRowHeight,
   stripImplicitRichTextLinks,
@@ -121,13 +123,24 @@ test('PPTX package metadata exposes one stable embedded presentation part', () =
     '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId2" Type="office" Target="ppt/presentation.xml"/></Relationships>',
   )
 
-  assert.ok(contentTypes.includes(`PartName="/${PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH}"`))
-  assert.ok(contentTypes.includes(`ContentType="${PPTIST_PPTX_EMBEDDED_DOCUMENT_CONTENT_TYPE}"`))
+  assert.ok(contentTypes.includes(`PartName="/${XSLIDE_PPTX_EMBEDDED_DOCUMENT_PATH}"`))
+  assert.ok(contentTypes.includes(`ContentType="${XSLIDE_PPTX_EMBEDDED_DOCUMENT_CONTENT_TYPE}"`))
   assert.match(relationships, /Id="rId3"/)
-  assert.ok(relationships.includes(`Type="${PPTIST_PPTX_EMBEDDED_DOCUMENT_RELATIONSHIP}"`))
-  assert.ok(relationships.includes(`Target="${PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH}"`))
+  assert.ok(relationships.includes(`Type="${XSLIDE_PPTX_EMBEDDED_DOCUMENT_RELATIONSHIP}"`))
+  assert.ok(relationships.includes(`Target="${XSLIDE_PPTX_EMBEDDED_DOCUMENT_PATH}"`))
   assert.equal(writePptxEmbeddedDocumentContentType(contentTypes), contentTypes)
   assert.equal(writePptxEmbeddedDocumentRelationship(relationships), relationships)
+})
+
+test('XSlide preserves OPC namespaces and external links when refreshing source declarations', () => {
+  const types = writePptxEmbeddedDocumentContentType('<ct:Types xmlns:ct="urn:types" />')
+  assert.ok(types.includes('<ct:Override PartName="/xslide/presentation.json"'))
+  assert.equal(writePptxEmbeddedDocumentContentType(types), types)
+  const external = '<r:Relationship Id="rId1" TargetMode="External" Target="pptist/presentation.json" Type="external"/>'
+  const rels = writePptxEmbeddedDocumentRelationship(`<r:Relationships xmlns:r="urn:rels">${external}</r:Relationships>`)
+  assert.ok(rels.includes(external))
+  assert.ok(rels.includes('<r:Relationship Id="rId2" Type="https://xslide.dev/relationships/presentation"'))
+  assert.equal(writePptxEmbeddedDocumentRelationship(rels), rels)
 })
 
 test('PPTX package embedding writes the playback document and package declarations', async () => {
@@ -140,14 +153,41 @@ test('PPTX package embedding writes the playback document and package declaratio
     '_rels/.rels',
     '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>',
   )
-  await embedPptistPresentationDocument(zip, { schemaVersion: 4, slides: [{ id: 'one' }] })
+  await embedXSlidePresentationDocument(zip, { schemaVersion: 4, slides: [{ id: 'one' }] })
 
   assert.equal(
-    await zip.file(PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH)?.async('string'),
+    await zip.file(XSLIDE_PPTX_EMBEDDED_DOCUMENT_PATH)?.async('string'),
     '{"schemaVersion":4,"slides":[{"id":"one"}]}',
   )
-  assert.ok((await zip.file('[Content_Types].xml')?.async('string'))?.includes(PPTIST_PPTX_EMBEDDED_DOCUMENT_CONTENT_TYPE))
-  assert.ok((await zip.file('_rels/.rels')?.async('string'))?.includes(PPTIST_PPTX_EMBEDDED_DOCUMENT_RELATIONSHIP))
+  assert.ok((await zip.file('[Content_Types].xml')?.async('string'))?.includes(XSLIDE_PPTX_EMBEDDED_DOCUMENT_CONTENT_TYPE))
+  assert.ok((await zip.file('_rels/.rels')?.async('string'))?.includes(XSLIDE_PPTX_EMBEDDED_DOCUMENT_RELATIONSHIP))
+})
+
+test('saving legacy or mixed PPTX files retains one source and unrelated Office declarations', async () => {
+  const zip = new JSZip()
+  zip.file(PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH, '{"old":true}')
+  zip.file('[Content_Types].xml', `<Types>
+    <Override PartName='/pptist/presentation.json' ContentType='application/vnd.pptist.presentation+json'/>
+    <Override PartName="/xslide/presentation.json" ContentType="stale"/>
+    <Override PartName="/ppt/presentation.xml" ContentType="office"/>
+  </Types>`)
+  zip.file('_rels/.rels', `<Relationships>
+    <Relationship Target='/pptist/presentation.json' Type='https://pptist.dev/relationships/presentation' Id='rId1'/>
+    <Relationship Id="rId3" Type="stale" Target="xslide/presentation.json"></Relationship>
+    <Relationship Id='rId5' Target="ppt/presentation.xml" Type="office"/>
+  </Relationships>`)
+  assert.equal(embedPptistPresentationDocument, embedXSlidePresentationDocument)
+  await embedPptistPresentationDocument(zip, { id: 'first' })
+  await embedXSlidePresentationDocument(zip, { id: 'second' })
+  assert.equal(zip.file(PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH), null)
+  assert.equal(await zip.file('xslide/presentation.json')?.async('string'), '{"id":"second"}')
+  for (const path of ['[Content_Types].xml', '_rels/.rels']) {
+    const manifest = await zip.file(path)!.async('string')
+    assert.equal(manifest.split('xslide/presentation.json').length, 2)
+    assert.ok(manifest.includes('ppt/presentation.xml'))
+    assert.doesNotMatch(manifest, /pptist|stale/)
+  }
+  assert.match(await zip.file('_rels/.rels')!.async('string'), /Id="rId6"/)
 })
 
 test('legacy implicit rich-text links are unwrapped without changing visible content', () => {

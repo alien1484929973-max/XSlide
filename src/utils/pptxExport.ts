@@ -2,16 +2,16 @@ import JSZip from 'jszip'
 import { graphic, init } from 'echarts/core'
 import type { EChartsOption } from 'echarts'
 import {
-  embedPptistPresentationDocument,
+  embedXSlidePresentationDocument,
   editorTurningModeTransition,
   resolvePptxExportTimeline,
   writePptxTiming,
   writePptxTransition,
-} from '@pptist/presentation-core'
+} from '@xslide/presentation-core'
 import type { PresentationContent } from '@/types/cloud'
 import type { PPTChartElement, Slide, TextInset } from '@/types/slides'
 
-export const pptistPptxObjectName = (elementId: string) => `pptist:${elementId}`
+export const xslidePptxObjectName = (elementId: string) => `xslide:${elementId}`
 
 // PptxGenJS 3.x writes text margins as left/right/bottom/top, unlike table margins.
 export const exportPptxTextMargin = ([top, right, bottom, left]: TextInset, ratio: number): TextInset =>
@@ -45,8 +45,8 @@ const shapeIdMap = (xml: string) => {
   for (const node of Array.from(document.getElementsByTagName('*'))) {
     if (node.localName !== 'cNvPr') continue
     const name = node.getAttribute('name') || ''
-    if (!name.startsWith('pptist:')) continue
-    const elementId = name.slice('pptist:'.length)
+    if (!name.startsWith('xslide:')) continue
+    const elementId = name.slice('xslide:'.length)
     if (elementId.includes(':')) continue
     const shapeId = node.getAttribute('id')
     if (shapeId) result.set(elementId, shapeId)
@@ -118,7 +118,7 @@ export const postProcessPptxExport = async (
     const xml = await file.async('string')
     zip.file(path, injectSlideMetadata(xml, slide))
   }))
-  await embedPptistPresentationDocument(zip, presentation)
+  await embedXSlidePresentationDocument(zip, presentation)
   return zip.generateAsync({
     type: 'blob',
     mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',

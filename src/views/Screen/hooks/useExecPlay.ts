@@ -4,7 +4,7 @@ import { storeToRefs } from 'pinia'
 import { useScreenStore, useSlidesStore } from '@/store'
 import message from '@/utils/message'
 import type { Slide, SlideTheme } from '@/types/slides'
-import type { PlayerNavigation, PlayerState, PresentationPlayer } from 'pptist-presentation-player'
+import type { PlayerNavigation, PlayerState, PresentationPlayer } from 'xslide-presentation-player'
 
 import { audienceChannel } from '@/configs/presentationPlayer'
 import { findVisibleSlideIndex } from '@/utils/slide'
@@ -177,7 +177,7 @@ export default () => {
 
   const laserPen = ref(false)
   const handleLaserMove = (event: MouseEvent) => {
-    const slideElement = document.querySelector<HTMLElement>('.screen-slide-list .pptist-player-canvas')
+    const slideElement = document.querySelector<HTMLElement>('.screen-slide-list .xslide-player-canvas')
     if (!slideElement) return
     const rect = slideElement.getBoundingClientRect()
     if (!rect.width || !rect.height) return

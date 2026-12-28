@@ -232,7 +232,7 @@ import {
   defaultDirectionForEffect,
   normalizeAnimationEffectId,
   type AnimationDirection,
-} from '@pptist/presentation-core'
+} from '@xslide/presentation-core'
 import { useMainStore, useSlidesStore } from '@/store'
 import type { AnimationTrigger, AnimationType, PPTAnimation, PPTElement } from '@/types/slides'
 import {

@@ -1,3 +1,5 @@
+import { findDomWidgetParts } from '@xslide/presentation-core'
+import { playerClass, setPlayerData } from './dom'
 import type {
   ElementRendererContext,
   PlayerDocument,
@@ -154,11 +156,11 @@ const applyWidgetLayout = (
   content: HTMLElement,
   mode: PlayerWidgetScrollMode,
 ) => {
-  viewport.className = `pptist-player-widget-viewport pptist-player-widget-${mode}`
-  content.className = 'pptist-player-widget-content'
-  viewport.dataset.pptistScroll = mode === 'fit' ? 'false' : 'true'
-  viewport.dataset.pptistOverscroll = element.widgetScroll?.overscroll || 'contain'
-  viewport.dataset.pptistScrollbar = element.widgetScroll?.scrollbar || 'hidden'
+  viewport.className = playerClass('widget-viewport') + ' ' + playerClass(`widget-${mode}`)
+  content.className = playerClass('widget-content')
+  setPlayerData(viewport, 'scroll', mode === 'fit' ? 'false' : 'true')
+  setPlayerData(viewport, 'overscroll', element.widgetScroll?.overscroll || 'contain')
+  setPlayerData(viewport, 'scrollbar', element.widgetScroll?.scrollbar || 'hidden')
 
   if (mode === 'fit') {
     const width = Math.max(1, element.widgetScroll?.intrinsicWidth || element.width)
@@ -197,7 +199,7 @@ export const renderPresentationWidget = (
     const posterUrl = element.poster && context.resolveResourceUrl(element.poster, 'poster')
     if (posterUrl) {
       const poster = container.ownerDocument.createElement('img')
-      poster.className = 'pptist-player-widget-poster'
+      poster.className = playerClass('widget-poster')
       poster.src = posterUrl
       poster.alt = `${element.name || element.widgetId || '网页组件'}（静态预览）`
       poster.draggable = false
@@ -210,10 +212,10 @@ export const renderPresentationWidget = (
   const widgetId = element.widgetId!.trim()
   const definition = resolveWidgetDefinition(element, options.widgets!)!
   const root = container.ownerDocument.createElement('div')
-  root.className = 'pptist-player-widget'
-  root.dataset.pptistWidget = widgetId
-  root.dataset.pptistWidgetStateKey = element.widgetStateKey || element.id
-  if (element.widgetInteractive !== false) root.dataset.pptistInteractive = 'true'
+  root.className = playerClass('widget')
+  setPlayerData(root, 'widget', widgetId)
+  setPlayerData(root, 'widget-state-key', element.widgetStateKey || element.id)
+  if (element.widgetInteractive !== false) setPlayerData(root, 'interactive', 'true')
   const animationParts = Array.from(new Set(timelineForSlide(context.slide).animations
     .filter(animation => animation.target.elementId === element.id && !!animation.target.widgetPart)
     .map(animation => animation.target.widgetPart!)))
@@ -259,9 +261,9 @@ export const renderPresentationWidget = (
     }
     const rendered = definition.render(widgetContext)
     if (rendered) content.appendChild(rendered)
-    const parts = Array.from(content.querySelectorAll('[data-pptist-widget-part]'))
+    const parts = findDomWidgetParts(content)
     for (const part of animationParts) {
-      if (parts.some(node => node.namespaceURI === 'http://www.w3.org/1999/xhtml' && node.getAttribute('data-pptist-widget-part') === part)) continue
+      if (parts.some(item => item.name === part)) continue
       options.onWidgetIssue?.({
         code: 'missing-animation-part',
         severity: 'warning',

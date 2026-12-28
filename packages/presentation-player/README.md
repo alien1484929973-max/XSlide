@@ -1,27 +1,27 @@
-# pptist-presentation-player
+# xslide-presentation-player
 
-PPTist 的框架无关浏览器播放器。运行时只使用普通 DOM、TypeScript、Web Animations API 和内置的 ECharts SVG 图表适配层，不依赖 Vue，也不需要 iframe。
+XSlide 的框架无关浏览器播放器。运行时只使用普通 DOM、TypeScript、Web Animations API 和内置的 ECharts SVG 图表适配层，不依赖 Vue，也不需要 iframe。
 
-当前仓库版本：`0.3.0`（待发布）。PPTist 自身的桌面放映、演讲者视图、观众窗口和移动播放路径使用该播放器；编辑器从包的 `exports` 加载构建后的 `dist`。
+当前仓库版本：`0.3.0`（待发布）。XSlide 自身的桌面放映、演讲者视图、观众窗口和移动播放路径使用该播放器；编辑器从包的 `exports` 加载构建后的 `dist`。
 
 ## 安装
 
 发布到 npm 后可从官方注册表安装：
 
 ```bash
-npm install pptist-presentation-player@0.3.0
+npm install xslide-presentation-player@0.3.0
 ```
 
 构建并部署离线包后，也可校验 `SHA256SUMS.txt` 并从本地安装：
 
 ```bash
-npm install ./pptist-presentation-player-0.3.0.tgz
+npm install ./xslide-presentation-player-0.3.0.tgz
 ```
 
 ## 使用
 
 ```ts
-import { createPresentationPlayer } from 'pptist-presentation-player'
+import { createPresentationPlayer } from 'xslide-presentation-player'
 
 const player = createPresentationPlayer(
   document.querySelector<HTMLElement>('#ppt')!,
@@ -50,7 +50,7 @@ player.destroy()
 import {
   createPresentationPlayer,
   readPlayerDocument,
-} from 'pptist-presentation-player'
+} from 'xslide-presentation-player'
 
 const playerFromText = createPresentationPlayer(container, jsonText)
 
@@ -59,7 +59,9 @@ const documentFromFile = await readPlayerDocument(file)
 const playerFromFile = createPresentationPlayer(container, documentFromFile)
 ```
 
-标准版导出的 PPTX 保持标准 PowerPoint 内容，并在包内的 `pptist/presentation.json` 保存完整网页播放文稿。PowerPoint 使用静态 widget poster/占位图；播放器从同一个 PPTX 提取源文稿并恢复交互组件。未包含该 part 的第三方 PPTX 需要先通过编辑器导入和重新导出。
+`.xslide` 原稿可以直接通过 `readPlayerDocument()` 打开。旧 `.pptist` 文件请先在编辑器中导入。播放器可以读取旧版 `pptist/presentation.json`，旧播放器不能直接提取新版路径。
+
+标准版导出的 PPTX 保持标准 PowerPoint 内容，并在包内的 `xslide/presentation.json` 保存完整网页播放文稿。PowerPoint 使用静态 widget poster/占位图；播放器从同一个 PPTX 提取源文稿并恢复交互组件。未包含该 part 的第三方 PPTX 需要先通过编辑器导入和重新导出。
 
 容器必须有可计算的宽高：
 
@@ -75,7 +77,7 @@ const playerFromFile = createPresentationPlayer(container, documentFromFile)
 
 ## 文稿和兼容性
 
-播放器直接读取 PPTist 文稿 schema，接受无 `schemaVersion` 的旧数据以及版本 1 至当前版本 6。未来未知版本会明确报错，避免静默错误渲染。
+播放器直接读取 XSlide 文稿 schema，接受无 `schemaVersion` 的旧数据以及版本 1 至当前版本 6。未来未知版本会明确报错，避免静默错误渲染。
 
 表格支持可选的逐行最小高度 `rowHeights`；旧表格回退到 `cellMinHeight`。线条的可选
 形状绑定供编辑器使用，播放器校验绑定并渲染已保存的几何坐标。
@@ -84,7 +86,7 @@ const playerFromFile = createPresentationPlayer(container, documentFromFile)
 import {
   assertPlayerDocument,
   analyzePresentationCompatibility,
-} from 'pptist-presentation-player'
+} from 'xslide-presentation-player'
 
 const document = assertPlayerDocument(JSON.parse(source))
 const report = analyzePresentationCompatibility(document)
@@ -100,7 +102,7 @@ JSON 只保存媒体地址，不会把远程文件打入 npm 包。交付 JSON �
 import {
   analyzePresentationResources,
   parsePlayerDocument,
-} from 'pptist-presentation-player'
+} from 'xslide-presentation-player'
 
 const document = parsePlayerDocument(jsonText)
 const resources = analyzePresentationResources(document)
@@ -145,7 +147,7 @@ import {
   createPresentationPlayer,
   definePresentationWidget,
   inspectPresentationRequirements,
-} from 'pptist-presentation-player'
+} from 'xslide-presentation-player'
 
 const requirements = inspectPresentationRequirements(document)
 const widgets = Object.fromEntries(requirements.requirements.map(requirement => [
@@ -164,13 +166,13 @@ createPresentationPlayer(container, document, { widgets, wheel: true })
 
 `inspectPresentationRequirements()` 按自动 ID 汇总组件；occurrence 会返回友好名称、页码、元素 ID、位置、尺寸、滚动/滚动条/边界策略和出现动画。编辑器新建组件默认 `eager + fit + contain + hidden`：页面载入即挂载，内容受元素宽高限制，组件区域内的滚轮不触发翻页。插入时可开启 `document` 长页面滚动、显示滚动条和边界 `handoff`；鼠标移出组件区域后播放器照常翻页。`internal`、版本约束和 `onReveal` 等高级字段继续兼容外部生成器和已有文稿。
 
-网页组件可使用整体动画，也可在编辑器动画的“内部目标”中填写部件名称。宿主应在 `render` 返回前同步创建带有对应 `data-pptist-widget-part` 属性的稳定 HTML 节点；`inspectPresentationRequirements()` 的 occurrence 中 `animationParts` 列出所需名称。播放器按同一时间线控制部件，未找到时通过 `onWidgetIssue` 报告 `missing-animation-part`，不会误操作组件整体。使用部件动画时，即便配置了 `onReveal` 也会提前挂载，以设置初始隐藏状态。Canvas、Shadow DOM、跨源 iframe 和异步创建的内部节点需由宿主提供稳定 HTML 容器；任意自定义关键帧不由编辑器生成。普通 PPTX 中组件会静态化，网页文稿保存在 PPTX 内供播放器读取。
+网页组件可使用整体动画，也可在编辑器动画的“内部目标”中填写部件名称。宿主应在 `render` 返回前同步创建带有对应 `data-xslide-widget-part` 属性的稳定 HTML 节点；`inspectPresentationRequirements()` 的 occurrence 中 `animationParts` 列出所需名称。播放器按同一时间线控制部件，未找到时通过 `onWidgetIssue` 报告 `missing-animation-part`，不会误操作组件整体。使用部件动画时，即便配置了 `onReveal` 也会提前挂载，以设置初始隐藏状态。Canvas、Shadow DOM、跨源 iframe 和异步创建的内部节点需由宿主提供稳定 HTML 容器；任意自定义关键帧不由编辑器生成。普通 PPTX 中组件会静态化，网页文稿保存在 PPTX 内供播放器读取。
 
 组件可在 `render` 中用 `getState()` / `setState(value)` 按 `stateKey` 读写交互状态，并通过 `onPlaybackChange` 接收动画步骤开始或游标恢复通知，自行实现 Canvas、SVG 等内部动画。后退和跳步会重建组件；默认运行时状态跨页保留，但加载新文稿或销毁播放器后重置。需要跨实例保存时，可传入同步 `widgetStateStore`；宿主负责隔离、序列化和同步。动画游标不会回滚业务状态，组件须在交互发生时保存并在恢复通知时重建画面。详细示例和边界见仓库的 `docs/presentation-player-usage.md`。
 
 ## 不可信内容与外部资源
 
-PPTist 富文本是 HTML。默认行为用于可信的编辑器自产数据；外部或用户上传文稿必须传入 HTML 清理函数，例如 DOMPurify：
+XSlide 富文本是 HTML。默认行为用于可信的编辑器自产数据；外部或用户上传文稿必须传入 HTML 清理函数，例如 DOMPurify：
 
 ```ts
 import DOMPurify from 'dompurify'
@@ -202,4 +204,4 @@ npm pack --dry-run
 
 `verify` 直接导入 `dist`，用 JSON 和 DOM 完成构建产物冒烟；`verify:consumer` 生成 tarball、安装到临时空项目并从包名导入，避免工作区路径掩盖缺文件或错误 `exports`。包提供 ESM 产物和完整 TypeScript 声明。ECharts 与 tinycolor2 是普通运行时依赖，发布产物不包含 Vue runtime。版本遵循 SemVer：`0.1.0` 后破坏性公共 API 变更只进入新的次版本/主版本。
 
-本包是 PPTist 项目的一部分，使用 `AGPL-3.0-only` 许可证。通过网络向用户提供修改版本时，请履行 AGPL 对应源码义务；闭源商业集成前应自行确认许可要求。
+本包是 XSlide 项目的一部分，使用 `AGPL-3.0-only` 许可证。通过网络向用户提供修改版本时，请履行 AGPL 对应源码义务；闭源商业集成前应自行确认许可要求。

@@ -60,10 +60,8 @@ export const measureDomAnimationWipeSnap = (
   // wipe. The snap is valid only when the animated box is the arrow itself.
   if (elements.length !== 1) return undefined
   const arrow = elements[0]
-  if (!arrow.matches('[data-pptist-arrow-direction]')) return undefined
-
-  const arrowDirection = arrow.dataset.pptistArrowDirection as CardinalDirection | undefined
-  const base = Number.parseFloat(arrow.dataset.pptistArrowHeadBase || '')
+  const arrowDirection = (arrow.dataset.xslideArrowDirection ?? arrow.dataset.pptistArrowDirection) as CardinalDirection | undefined
+  const base = Number.parseFloat(arrow.dataset.xslideArrowHeadBase ?? arrow.dataset.pptistArrowHeadBase ?? '')
   if (!arrowDirection || !Number.isFinite(base) || !arrowAxisMatchesWipe(arrowDirection, wipeDirection)) return undefined
 
   const normalizedBase = Math.max(0, Math.min(1, base))
@@ -137,6 +135,7 @@ const wrapCharacterRange = (
       const selected = textNode.splitText(start)
       if (end - start < selected.data.length) selected.splitText(end - start)
       const wrapper = ownerDocument.createElement('span')
+      wrapper.dataset.xslideAnimationTarget = 'character'
       wrapper.dataset.pptistAnimationTarget = 'character'
       wrapper.style.display = 'inline-block'
       selected.parentNode?.insertBefore(wrapper, selected)
@@ -156,6 +155,16 @@ const wrapCharacterRange = (
   return { elements: wrappers, cleanup }
 }
 
+// Existing integrations still supply data-pptist-widget-part. Resolve a node
+// only once when both names occur, giving the current name precedence.
+export const findDomWidgetParts = (root: HTMLElement) => {
+  const nodes = Array.from(root.querySelectorAll<HTMLElement>('[data-xslide-widget-part],[data-pptist-widget-part]'))
+  return nodes.filter(node => node.namespaceURI === 'http://www.w3.org/1999/xhtml').map(node => ({
+    node,
+    name: node.dataset.xslideWidgetPart ?? node.dataset.pptistWidgetPart,
+  }))
+}
+
 /**
  * Resolves PowerPoint element, paragraph, and character targets against a
  * plain DOM subtree. The temporary character wrappers are renderer-owned and
@@ -166,9 +175,7 @@ export const resolveDomAnimationTargets = (
   target?: TimelineTarget,
 ): DomAnimationTargets => {
   if (target?.widgetPart) {
-    const elements = Array.from(root.querySelectorAll<HTMLElement>('[data-pptist-widget-part]'))
-      .filter(element => element.namespaceURI === 'http://www.w3.org/1999/xhtml' &&
-        element.getAttribute('data-pptist-widget-part') === target.widgetPart)
+    const elements = findDomWidgetParts(root).filter(part => part.name === target.widgetPart).map(part => part.node)
     return { elements, cleanup: () => undefined }
   }
   if (!target?.paragraphRange && target?.paragraphIndex === undefined && !target?.characterRange) {

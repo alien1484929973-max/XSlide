@@ -42,7 +42,7 @@ export default defineConfig({
         target: 'https://server.pptist.cn',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, ''),
-      }
+      },
     }
   },
   css: {
@@ -58,7 +58,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
-      '@pptist/presentation-core': fileURLToPath(new URL('./packages/presentation-core/src', import.meta.url)),
+      '@xslide/presentation-core': fileURLToPath(new URL('./packages/presentation-core/src', import.meta.url)),
     }
   }
 })

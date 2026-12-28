@@ -78,7 +78,7 @@ export const useDocumentsStore = defineStore('documents', {
           return
         }
         this.authStatus = 'unauthenticated'
-        this.error = '无法连接云文稿服务'
+        this.error = '无法连接文稿服务'
       }
     },
 
@@ -113,7 +113,7 @@ export const useDocumentsStore = defineStore('documents', {
       await this.refreshDocuments()
 
       const queryId = new URLSearchParams(window.location.search).get('doc') || ''
-      const rememberedId = localStorage.getItem('pptist_active_document') || ''
+      const rememberedId = localStorage.getItem('xslide_active_document') ?? localStorage.getItem('pptist_active_document') ?? ''
       const preferredId = [queryId, rememberedId].find(id => this.documents.some(document => document.id === id))
 
       if (preferredId) await this.openDocument(preferredId, { skipSave: true })
@@ -165,7 +165,10 @@ export const useDocumentsStore = defineStore('documents', {
       this.documents = documents
     },
 
-    updateSummary(summary: Partial<CloudDocumentSummary> & { id: string }) {
+    updateSummary(source: Partial<CloudDocumentSummary> & { id: string, content?: CloudDocument['content'] }) {
+      // Keep large media payloads out of the reactive library, even on older servers.
+      const { content, ...summary } = source
+      if (content && summary.slideCount === undefined) summary.slideCount = content.slides.length
       const index = this.documents.findIndex(document => document.id === summary.id)
       if (index >= 0) this.documents[index] = { ...this.documents[index], ...summary }
       else if ('title' in summary && 'slideCount' in summary && 'revision' in summary && 'createdAt' in summary && 'updatedAt' in summary) {
@@ -190,7 +193,7 @@ export const useDocumentsStore = defineStore('documents', {
         this.lastSavedAt = document.updatedAt
         this.error = ''
         this.updateSummary(document)
-        localStorage.setItem('pptist_active_document', document.id)
+        localStorage.setItem('xslide_active_document', document.id)
 
         const url = new URL(window.location.href)
         url.searchParams.set('doc', document.id)
@@ -297,7 +300,7 @@ export const useDocumentsStore = defineStore('documents', {
             this.saveStatus = 'error'
             this.error = error instanceof MediaUploadError
               ? `${mediaUploadErrorMessage(error)}，文稿尚未保存`
-              : '云端保存失败，修改仍保留在当前页面'
+              : '保存失败，修改仍保留在当前页面'
             if (error instanceof CloudApiError && error.status === 401) this.authStatus = 'unauthenticated'
           }
           return false
@@ -326,6 +329,7 @@ export const useDocumentsStore = defineStore('documents', {
     async renameDocument(id: string, title: string) {
       const normalized = title.trim()
       if (!normalized) return false
+      this.error = ''
       if (id === this.activeDocumentId && !this.canLeaveCurrentDocument()) return false
 
       try {
@@ -366,6 +370,8 @@ export const useDocumentsStore = defineStore('documents', {
     },
 
     async deleteDocument(id: string) {
+      if (id === this.activeDocumentId && !this.canLeaveCurrentDocument()) return false
+      this.error = ''
       try {
         await cloudApi.deleteDocument(id)
         this.documents = this.documents.filter(document => document.id !== id)

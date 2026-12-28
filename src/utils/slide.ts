@@ -1,1 +1,1 @@
-export { findVisibleSlideIndex } from '@pptist/presentation-core'
+export { findVisibleSlideIndex } from '@xslide/presentation-core'

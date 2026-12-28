@@ -8,8 +8,8 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"],
-      "@pptist/presentation-core": ["./packages/presentation-core/src/index.ts"],
-      "@pptist/presentation-core/*": ["./packages/presentation-core/src/*"]
+      "@xslide/presentation-core": ["./packages/presentation-core/src/index.ts"],
+      "@xslide/presentation-core/*": ["./packages/presentation-core/src/*"]
     }
   }
 }

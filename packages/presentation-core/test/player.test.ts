@@ -134,7 +134,7 @@ test('player controller restores a bounded slide and animation cursor', () => {
   assert.equal(controller.stepIndex, 0)
 })
 
-test('shared morph candidates preserve PPTist identity and appearance', () => {
+test('shared morph candidates preserve XSlide identity and appearance', () => {
   const candidates = createPresentationMorphCandidates([
     {
       id: 'title', type: 'text', left: 10, top: 20, width: 200, height: 40, rotate: 0,

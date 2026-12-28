@@ -7,7 +7,7 @@ export const startPresentationSession = () => {
   sessionId = params.get('mode') === 'audience' ? params.get('session') || nanoid() : nanoid()
 }
 
-export const audienceChannel = () => `pptist-audience-${sessionId}`
+export const audienceChannel = () => `xslide-audience-${sessionId}`
 
 export const openAudienceWindow = () => {
   const url = new URL(window.location.href)

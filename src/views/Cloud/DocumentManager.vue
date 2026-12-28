@@ -6,7 +6,7 @@
     :closeOnClickMask="!loading"
     @update:visible="value => emit('update:visible', value)"
   >
-    <div class="document-manager">
+    <div class="document-manager" @keydown.stop>
       <div class="manager-header">
         <div>
           <h2>我的文稿</h2>
@@ -18,19 +18,26 @@
         </div>
       </div>
 
+      <input class="document-search" type="search" v-model="search" aria-label="搜索文稿" placeholder="搜索文稿名称或媒体 ID" />
       <div class="manager-error" v-if="error">{{ error }}</div>
 
       <div class="document-list" :class="{ loading }">
         <div
           class="document-item"
           :class="{ active: document.id === activeDocumentId }"
-          v-for="document in documents"
+          v-for="document in visibleDocuments"
           :key="document.id"
-          @dblclick="open(document.id)"
+          @dblclick.self="open(document.id)"
         >
           <div class="document-icon"><i-icon-park-outline:file-ppt /></div>
-          <div class="document-info" @click="open(document.id)">
-            <div class="document-title">
+          <div class="document-info" @click="!renaming && open(document.id)">
+            <form v-if="renaming === document.id" class="rename-form" @submit.prevent="saveTitle(document.id, document.title)" @click.stop>
+              <input ref="titleInputs" aria-label="新文稿名称" v-model="newTitle" maxlength="200"
+                @keyup.esc.stop="renaming = ''" :disabled="savingTitle" />
+              <button type="submit" :disabled="savingTitle || !newTitle.trim()">保存</button>
+              <button type="button" :disabled="savingTitle" @click="renaming = ''">取消</button>
+            </form>
+            <div v-else class="document-title" :title="document.title">
               {{ document.title }}
               <span v-if="document.id === activeDocumentId">当前</span>
             </div>
@@ -45,13 +52,14 @@
               </button>
             </div>
           </div>
-          <div class="document-actions">
+          <div v-if="renaming !== document.id" class="document-actions">
             <button @click.stop="rename(document.id, document.title)">重命名</button>
             <button @click.stop="duplicate(document.id)">复制</button>
             <button class="danger" @click.stop="remove(document.id, document.title)">删除</button>
           </div>
         </div>
 
+        <div class="empty" v-if="!visibleDocuments.length && documents.length && !loading">没有匹配的文稿</div>
         <div class="empty" v-if="!documents.length && !loading">
           暂无文稿，点击右上角新建
         </div>
@@ -70,21 +78,39 @@
 </template>
 
 <script lang="ts" setup>
-import { ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import modal from '@/utils/modal'
 import { storeToRefs } from 'pinia'
 import { useDocumentsStore } from '@/store'
 import message from '@/utils/message'
 import Modal from '@/components/Modal.vue'
 import Button from '@/components/Button.vue'
 import MediaSettingsPanel from './MediaSettingsPanel.vue'
-import { isLocalEditor } from '@/agent/bridge'
+import { isLocalEditor } from '@/configs/storage'
 
-withDefaults(defineProps<{ visible: boolean, width?: number }>(), { width: 760 })
+const props = withDefaults(defineProps<{ visible: boolean, width?: number }>(), { width: 760 })
 const emit = defineEmits<{ (event: 'update:visible', value: boolean): void }>()
 
 const documentsStore = useDocumentsStore()
 const { documents, activeDocumentId, loading, user, error } = storeToRefs(documentsStore)
 const mediaSettingsVisible = ref(false)
+const search = ref('')
+const renaming = ref('')
+const newTitle = ref('')
+const titleInputs = ref<HTMLInputElement[]>([])
+const savingTitle = ref(false)
+const visibleDocuments = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  if (!query) return documents.value
+  return documents.value.filter(item => item.title.toLowerCase().includes(query) || getMediaSpaceId(item.id).toLowerCase().includes(query))
+})
+watch(() => props.visible, () => {
+  search.value = ''
+  renaming.value = ''
+})
+watch(search, () => {
+  renaming.value = ''
+})
 
 const formatTime = (value: string) => new Intl.DateTimeFormat('zh-CN', {
   month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
@@ -99,7 +125,7 @@ const copyMediaSpaceId = async (documentId: string) => {
     message.success(`媒体 ID ${mediaSpaceId} 已复制`)
   }
   catch {
-    window.prompt('请复制媒体 ID', mediaSpaceId)
+    message.info(`复制未成功，可手动选择媒体 ID ${mediaSpaceId}`)
   }
 }
 
@@ -121,10 +147,32 @@ const open = async (id: string) => {
 }
 
 const rename = async (id: string, oldTitle: string) => {
-  const title = window.prompt('请输入新的文稿名称', oldTitle)?.trim()
-  if (!title || title === oldTitle) return
-  if (await documentsStore.renameDocument(id, title)) message.success('文稿已重命名')
-  else message.error(documentsStore.error || '重命名失败')
+  if (savingTitle.value) return
+  renaming.value = id
+  newTitle.value = oldTitle
+  await nextTick()
+  titleInputs.value[0]?.select()
+}
+
+const saveTitle = async (id: string, oldTitle: string) => {
+  const title = newTitle.value.trim()
+  if (!title || savingTitle.value) return
+  if (title === oldTitle) {
+    renaming.value = ''
+    return
+  }
+  savingTitle.value = true
+  try {
+    if (await documentsStore.renameDocument(id, title)) {
+      renaming.value = ''
+      search.value = ''
+      message.success('文稿已重命名')
+    }
+    else message.error(documentsStore.error || '重命名失败')
+  }
+  finally {
+    savingTitle.value = false
+  }
 }
 
 const duplicate = async (id: string) => {
@@ -133,13 +181,13 @@ const duplicate = async (id: string) => {
 }
 
 const remove = async (id: string, title: string) => {
-  if (!window.confirm(`确定删除“${title}”吗？此操作暂时无法撤销。`)) return
+  if (!await modal.confirm(`“${title}”删除后无法恢复。`, { title: '删除文稿', okText: '删除' })) return
   if (await documentsStore.deleteDocument(id)) message.success('文稿已删除')
   else message.error(documentsStore.error || '删除失败')
 }
 
 const logout = async () => {
-  if (!window.confirm('确定退出登录吗？')) return
+  if (!await modal.confirm('确定退出登录吗？', { title: '退出登录', okText: '退出' })) return
   if (await documentsStore.logout()) emit('update:visible', false)
   else message.error(documentsStore.error || '存在尚未保存的修改，暂时无法退出')
 }
@@ -170,6 +218,29 @@ const logout = async () => {
 .manager-header-actions {
   display: flex;
   gap: 8px;
+}
+.document-search, .rename-form input {
+  border: 1px solid #d7dce5;
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 14px;
+  min-width: 0;
+  &:focus { outline: 2px solid #4169e133; border-color: #7893e7; }
+}
+.document-search { margin-top: 14px; flex-shrink: 0; }
+.rename-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  input { flex: 1; }
+  button {
+    background: transparent;
+    color: #435067;
+    cursor: pointer;
+    border: 0;
+    white-space: nowrap;
+    &:disabled { opacity: .45; }
+  }
 }
 .manager-error {
   margin-top: 12px;
@@ -264,6 +335,7 @@ const logout = async () => {
   background: #f0f2f5;
   font-family: 'JetBrains Mono', monospace;
   font-size: 10px;
+  user-select: text;
   cursor: copy;
 
   &:hover {
@@ -290,6 +362,13 @@ const logout = async () => {
       color: #dc2626;
     }
   }
+}
+@media (max-width: 640px) {
+  .manager-header { flex-wrap: wrap; gap: 12px; padding-right: 0; }
+  .document-item { flex-wrap: wrap; padding: 10px 4px; }
+  .document-icon { display: none; }
+  .document-actions { width: 100%; justify-content: flex-end; margin-top: 6px; }
+  .document-meta { flex-wrap: wrap; }
 }
 .empty {
   padding: 100px 0;

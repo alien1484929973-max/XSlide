@@ -6,7 +6,9 @@
 
 ## 启动和保存位置
 
-在仓库根目录安装依赖后执行：
+本机服务优先读取 `XSLIDE_*`，兼容对应的 `PPTIST_*` 设置。原目录的本机文稿不会随仓库改名自动移动。迁移请参阅 [XSlide 使用与迁移](./xslide.md)。
+
+在仓库根目录执行以下命令。
 
 ```bash
 npm ci
@@ -40,8 +42,8 @@ npm run local:start -- --rebuild
 
 后台启动器限制 Windows 数据目录为当前用户和 SYSTEM 可访问；其他平台新目录使用 `0700`，
 JSON 和日志使用 `0600`。本机凭据依赖系统文件权限保护；云后端仍采用原有的加密凭据存储。
-更改端口或数据位置可设置 `PPTIST_LOCAL_PORT`、`PPTIST_LOCAL_DATA_DIR`；前端构建目录可用
-`PPTIST_LOCAL_FRONTEND_DIR` 指定。一个数据目录只运行一个服务实例。
+更改端口或数据位置可设置 `XSLIDE_LOCAL_PORT`、`XSLIDE_LOCAL_DATA_DIR`；前端构建目录可用
+`XSLIDE_LOCAL_FRONTEND_DIR` 指定。一个数据目录只运行一个服务实例。
 
 ## 智能体操作流程
 
@@ -49,17 +51,17 @@ JSON 和日志使用 `0600`。本机凭据依赖系统文件权限保护；云�
 该入口复用这里描述的文稿事务和正式播放器，不需要调用 CLI。模型配置、权限与未验证范围见
 [AI 创作工作区](./ai-workspace.md)。
 
-所有命令输出 JSON。既可直接调用 `node scripts/agent.mjs`，也可使用 npm 入口：
+命令返回 JSON，帮助和运行状态提示除外。旧版 `npm run agent` 和 `scripts/agent.mjs` 仍可调用。优先使用 `node scripts/xslide.mjs` 或下列 npm 入口。
 
 ```bash
-npm run agent -- status
-npm run agent -- schema
-npm run agent -- state --out backend/data/local-editor/state.json
-npm run agent -- create --title "新的课件"
-npm run agent -- save
-npm run agent -- open --id <document-id>
-npm run agent -- undo
-npm run agent -- redo
+npm run xslide -- status
+npm run xslide -- schema
+npm run xslide -- state --out backend/data/local-editor/state.json
+npm run xslide -- create --title "新的课件"
+npm run xslide -- save
+npm run xslide -- open --id <document-id>
+npm run xslide -- undo
+npm run xslide -- redo
 ```
 
 `create --file presentation.json` 接受完整、带 `schemaVersion` 的正式文稿，经校验、富文本净化
@@ -91,10 +93,10 @@ npm run agent -- redo
 ```
 
 ```bash
-npm run agent -- apply --file operations.json --dry-run
-npm run agent -- apply --file operations.json --preview backend/data/local-editor/previews/result.png
-npm run agent -- save
-npm run agent -- preview --slide 0 --width 1600 --out backend/data/local-editor/previews/page-1.png
+npm run xslide -- apply --file operations.json --dry-run
+npm run xslide -- apply --file operations.json --preview backend/data/local-editor/previews/result.png
+npm run xslide -- save
+npm run xslide -- preview --slide 0 --width 1600 --out backend/data/local-editor/previews/page-1.png
 ```
 
 也可仅传操作数组，CLI 会先读取当前指纹再提交。需要依据先前画面精确修改时应传完整 envelope；
@@ -131,13 +133,13 @@ ID 会重新生成。
 先在“我的文稿 → 媒体中心”绑定 Media API Key，也可使用本机私有密钥文件：
 
 ```bash
-npm run agent -- media-config --key-file <private-key-file>
-npm run agent -- upload --file picture.png
+npm run xslide -- media-config --key-file <private-key-file>
+npm run xslide -- upload --file picture.png
 ```
 
-不要把密钥作为命令参数。还可在服务启动前设置 `PPTIST_MEDIA_API_KEY_FILE`（推荐）或
-`PPTIST_MEDIA_API_KEY`；这些环境变量仅在没有本机凭据文件时作为初始值。
-Media 的 API 和公开地址分别由 `PPTIST_MEDIA_API_BASE`、`PPTIST_MEDIA_PUBLIC_BASE` 指定。
+不要把密钥作为命令参数。还可在服务启动前设置 `XSLIDE_MEDIA_API_KEY_FILE`（推荐）或
+`XSLIDE_MEDIA_API_KEY`；这些环境变量仅在没有本机凭据文件时作为初始值。
+Media 的 API 和公开地址分别由 `XSLIDE_MEDIA_API_BASE`、`XSLIDE_MEDIA_PUBLIC_BASE` 指定。
 
 上传结果的 `asset.publicUrl` 写入图片 `src`、背景图片或 poster；新增资源不接受 `blob:`、
 `data:`。图片和 poster 在后端读取真实字节并统一优化，浏览器导入和 CLI 使用同一路径：
@@ -148,7 +150,7 @@ Media 的 API 和公开地址分别由 `PPTIST_MEDIA_API_BASE`、`PPTIST_MEDIA_P
 - BMP 保留原格式，SVG 继续使用独立上传类型；音视频保持流式上传；
 - 默认最多解码 4000 万像素，错误图片拒绝上传。
 
-通过 `PPTIST_IMAGE_MAX_DIMENSION`、`PPTIST_IMAGE_WEBP_QUALITY`、`PPTIST_IMAGE_MAX_PIXELS`
+通过 `XSLIDE_IMAGE_MAX_DIMENSION`、`XSLIDE_IMAGE_WEBP_QUALITY`、`XSLIDE_IMAGE_MAX_PIXELS`
 调整策略；上传返回 `optimization`，可比较原大小、输出大小和尺寸。输出大小取决于图片内容，
 不能保证每张图变小。已有文稿中的公开链接不会自动重新下载或批量替换。
 
@@ -167,8 +169,8 @@ CLI 从本机 `runtime.json` 读取令牌，浏览器不会收到这个令牌。
 `--request-id <uuid>` 可显式指定。超时返回 `outcome: unknown` 后，先执行：
 
 ```bash
-npm run agent -- receipt --id <request-id>
-npm run agent -- state
+npm run xslide -- receipt --id <request-id>
+npm run xslide -- state
 ```
 
 核对实际结果后再决定下一步，不要换一个 ID 盲目重试修改。服务在内存保留已结束回执最多

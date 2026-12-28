@@ -1,20 +1,21 @@
 import { readFileSync } from 'node:fs'
 import pg from 'pg'
+import { cloudConfigPath, envSource, envValue } from './env.mjs'
 
 const { Pool } = pg
 
 const databaseUrl = () => {
-  if (process.env.PPTIST_DATABASE_URL) return process.env.PPTIST_DATABASE_URL.trim()
-  const file = process.env.PPTIST_DATABASE_URL_FILE || '/etc/pptist-cloud/database-url'
-  return readFileSync(file, 'utf8').trim()
+  const { value, file } = envSource('DATABASE_URL')
+  if (value) return value.trim()
+  return readFileSync(file || cloudConfigPath('database-url'), 'utf8').trim()
 }
 
 export const createDatabasePool = () => new Pool({
   connectionString: databaseUrl(),
-  max: Math.max(1, Math.min(10, Number(process.env.PPTIST_DB_POOL_MAX || 5))),
+  max: Math.max(1, Math.min(10, Number(envValue('DB_POOL_MAX') || 5))),
   connectionTimeoutMillis: 5_000,
   idleTimeoutMillis: 30_000,
-  application_name: 'pptist-cloud',
+  application_name: 'xslide-cloud',
 })
 
 export const ensureSchema = async client => {

@@ -1,7 +1,7 @@
 {
-  "name": "pptist-presentation-player",
+  "name": "xslide-presentation-player",
   "version": "0.3.0",
-  "description": "Framework-independent DOM player for PPTist PPTX and JSON documents",
+  "description": "Framework-independent DOM player for XSlide, PPTX and JSON documents",
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -27,7 +27,7 @@
     "prepack": "npm run build && npm run verify"
   },
   "keywords": [
-    "pptist",
+    "xslide",
     "presentation",
     "slides",
     "player",
@@ -36,11 +36,11 @@
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/alien1484929973-max/PPTist.git",
+    "url": "git+https://github.com/alien1484929973-max/XSlide.git",
     "directory": "packages/presentation-player"
   },
-  "homepage": "https://github.com/alien1484929973-max/PPTist/tree/master/packages/presentation-player",
-  "bugs": "https://github.com/alien1484929973-max/PPTist/issues",
+  "homepage": "https://github.com/alien1484929973-max/XSlide/tree/main/packages/presentation-player",
+  "bugs": "https://github.com/alien1484929973-max/XSlide/issues",
   "engines": {
     "node": ">=18"
   },

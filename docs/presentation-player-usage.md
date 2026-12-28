@@ -1,6 +1,6 @@
-# PPTist 播放器依赖使用指南
+# XSlide 播放器依赖使用指南
 
-适用包：本仓库待发布的 `pptist-presentation-player@0.3.0`。该包是框架无关的 ESM 浏览器播放器，可在 Vue、React、Svelte 或原生页面中播放 PPTist JSON 文稿，不需要 iframe，也不依赖 Vue runtime。
+适用包：本仓库待发布的 `xslide-presentation-player@0.3.0`。该包是框架无关的 ESM 浏览器播放器，可在 Vue、React、Svelte 或原生页面中播放 XSlide JSON 文稿，不需要 iframe，也不依赖 Vue runtime。
 
 需要用课件控制课堂时，参考[课堂课件接入审读](./classroom-presentation-review.md)。
 课程活动、权限、跨设备同步和学习成果由宿主实现，播放器的游标与 widget 状态不自动完成这些工作。
@@ -39,7 +39,7 @@ definePresentationWidget({
   id: 'dashboard',
   render({ content }) {
     const title = content.ownerDocument.createElement('h2')
-    title.dataset.pptistWidgetPart = 'title'
+    title.dataset.xslideWidgetPart = 'title'
     title.textContent = '课程标题'
     content.appendChild(title)
   },
@@ -105,24 +105,24 @@ const dashboard = definePresentationWidget({
 Node.js 要求 `>=18`。统一构建会生成带版本号的离线包：
 
 ```text
-/downloads/pptist-presentation-player-0.3.0.tgz
+/downloads/xslide-presentation-player-0.3.0.tgz
 /downloads/SHA256SUMS.txt
 ```
 
 下载后先校验 SHA-256，再安装本地文件：
 
 ```bash
-npm install ./pptist-presentation-player-0.3.0.tgz
+npm install ./xslide-presentation-player-0.3.0.tgz
 ```
 
 也可以直接使用完整官网下载地址安装：
 
 ```bash
-npm install https://<PPTist官网域名>/downloads/pptist-presentation-player-0.3.0.tgz
+npm install https://<你的部署域名>/downloads/xslide-presentation-player-0.3.0.tgz
 ```
 
 若该版本已通过发布工作流推送到 npm，也可使用
-`npm install pptist-presentation-player@0.3.0`。注册表是否可用取决于发布状态；离线包和
+`npm install xslide-presentation-player@0.3.0`。注册表是否可用取决于发布状态；离线包和
 `SHA256SUMS.txt` 始终以当前部署的 `/downloads/` 为准。
 
 ## 2. 最小接入
@@ -139,7 +139,7 @@ npm install https://<PPTist官网域名>/downloads/pptist-presentation-player-0.
 创建播放器并在不再使用时销毁：
 
 ```ts
-import { createPresentationPlayer } from 'pptist-presentation-player'
+import { createPresentationPlayer } from 'xslide-presentation-player'
 
 const container = document.querySelector<HTMLElement>('#ppt')!
 const player = createPresentationPlayer(container, presentationDocument, {
@@ -169,7 +169,7 @@ player.destroy()
 
 ## 3. 读取与验证 PPTX/JSON
 
-播放器接受对象、JSON 文本，以及由本项目导出的 PPTX。本地文件、`Blob`、`Response` 或二进制数据使用统一读取入口：
+播放器接受对象、`.xslide`、JSON 文本，以及由本项目导出的标准版 PPTX。新路径优先，缺失时兼容旧路径 `pptist/presentation.json`。旧 `.pptist` 文件通过编辑器导入。本地文件、`Blob`、`Response` 或二进制数据使用统一读取入口：
 
 ```ts
 import {
@@ -177,7 +177,7 @@ import {
   analyzePresentationResources,
   createPresentationPlayer,
   readPlayerDocument,
-} from 'pptist-presentation-player'
+} from 'xslide-presentation-player'
 
 const file = document.querySelector<HTMLInputElement>('#presentation-file')!.files![0]
 const document = await readPlayerDocument(file)
@@ -191,13 +191,13 @@ if (!compatibility.compatible || !resources.portable) {
 const player = createPresentationPlayer(container, document)
 ```
 
-标准版 PPTX 在 PowerPoint 中按标准格式播放，网页组件显示 poster 或占位图；同一文件内部的 `pptist/presentation.json` 保存完整网页播放源。NPM 播放器提取该文稿后，`inspectPresentationRequirements()` 即可获得所有 `widgetId` 和 occurrence，再挂载真实网页组件。第三方普通 PPTX 不含此 part，不能被播放器直接当作 PPTist 文稿读取，需要先在编辑器中导入并重新导出。
+标准版 PPTX 在 PowerPoint 中按标准格式播放，网页组件显示 poster 或占位图；同一文件内部的 `xslide/presentation.json` 保存完整网页播放源。NPM 播放器提取该文稿后，`inspectPresentationRequirements()` 即可获得所有 `widgetId` 和 occurrence，再挂载真实网页组件。第三方普通 PPTX 不含此 part，不能被播放器直接当作 XSlide 文稿读取，需要先在编辑器中导入并重新导出。
 
 播放器接受无 `schemaVersion` 的旧文稿及版本 1 至当前版本 6；未知未来版本会报错。未知元素属于阻断问题，未知导入转场会使用稳定的淡入回退。
 
 表格可按行保存最小高度；旧数据继续使用统一的 `cellMinHeight`。线条连接关系供编辑器
 随动使用，播放器渲染文稿中保存的端点坐标。PPTX 的 PowerPoint 原生对象只包含静态线条，
-而其中嵌入的 PPTist 文稿保留连接关系。
+而其中嵌入的 XSlide 文稿保留连接关系。
 
 ## 4. 媒体资源
 
@@ -243,7 +243,7 @@ createPresentationPlayer(container, document, {
 
 ## 7. 项目维护与发布
 
-在 PPTist 仓库根目录执行：
+在 XSlide 仓库根目录执行：
 
 ```bash
 npm ci

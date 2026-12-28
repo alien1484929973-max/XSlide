@@ -69,7 +69,7 @@ import {
   matchMorphElements,
   type PptxMorphMode,
   type SlideTransition,
-} from '@pptist/presentation-core'
+} from '@xslide/presentation-core'
 import { SLIDE_ANIMATIONS } from '@/configs/animation'
 import useHistorySnapshot from '@/hooks/useHistorySnapshot'
 import message from '@/utils/message'
@@ -226,7 +226,7 @@ const applyAllSlide = async () => {
   align-items: center;
 
   @mixin elAnimation($animationType) {
-    content: 'PPTist';
+    content: 'XSlide';
     width: 100%;
     height: 100%;
     position: absolute;

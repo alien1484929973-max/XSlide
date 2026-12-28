@@ -1,7 +1,7 @@
 import {
   createAnimationTimelineFromLegacy,
   type AnimationTimeline,
-} from '@pptist/presentation-core'
+} from '@xslide/presentation-core'
 import type {
   PlayerAnimationTimeline,
   PlayerLegacyAnimation,

@@ -84,7 +84,7 @@ export interface PlayerLineBinding {
 }
 
 /**
- * Structural representation of a PPTist element. Built-in renderers understand
+ * Structural representation of a XSlide element. Built-in renderers understand
  * text, image, shape, line, table, LaTeX, video and audio fields. Applications
  * can add other element types through PlayerOptions.renderers.
  */
@@ -496,7 +496,7 @@ export interface PlayerOptions {
   widgets?: PresentationWidgetRegistry
   /** Optional synchronous host store; the default is reset when a new document is loaded. */
   widgetStateStore?: PlayerWidgetStateStore
-  /** PPTist text is HTML. Supply a sanitizer when documents are not trusted. */
+  /** XSlide text is HTML. Supply a sanitizer when documents are not trusted. */
   sanitizeHtml?: (html: string) => string
   /** Resolve relative media URLs against the JSON document's original location. */
   resourceBaseUrl?: string

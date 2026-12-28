@@ -1,6 +1,6 @@
 import type { Ref } from 'vue'
 import { storeToRefs } from 'pinia'
-import { presentationMorphKeyForCopy } from '@pptist/presentation-core'
+import { presentationMorphKeyForCopy } from '@xslide/presentation-core'
 import { useMainStore, useSlidesStore, useKeyboardStore } from '@/store'
 import type { PPTElement } from '@/types/slides'
 import type { AlignmentLineProps } from '@/types/edit'

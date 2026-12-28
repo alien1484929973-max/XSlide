@@ -1,6 +1,6 @@
 # 云文稿功能
 
-> 本页保留原有链接，内容已按当前 Fork 更新。完整工程说明见
+> 本页保留原有链接，内容已按当前工程 更新。完整工程说明见
 > [`docs/development-guide.md`](../docs/development-guide.md)，生产配置见
 > [`DEPLOYMENT.md`](../DEPLOYMENT.md)。
 
@@ -22,7 +22,7 @@ PostgreSQL 结构由 `backend/database.mjs` 在服务启动时创建或补齐：
 - `presentations`：标题、文稿 JSONB、页面数、revision、媒体前缀和软删除时间；
 - `user_media_credentials`：AES-256-GCM 加密后的媒体 API Key。
 
-`presentations.content_json` 使用正式 PPTist 文稿结构，包含 `schemaVersion`、标题、画布、
+`presentations.content_json` 使用正式 XSlide 文稿结构，包含 `schemaVersion`、标题、画布、
 主题、页面、元素、动画、转场和备注。文稿的唯一序列化/迁移入口是
 `src/utils/presentation.ts`。
 

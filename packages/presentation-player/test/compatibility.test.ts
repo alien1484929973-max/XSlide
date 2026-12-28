@@ -3,6 +3,7 @@ import test from 'node:test'
 import JSZip from 'jszip'
 import {
   PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH,
+  XSLIDE_PPTX_EMBEDDED_DOCUMENT_PATH,
   PRESENTATION_PLAYER_COMPATIBILITY,
   PRESENTATION_IMAGE_CLIP_PATHS,
   analyzePresentationCompatibility,
@@ -154,7 +155,7 @@ test('JSON text, File-like inputs, and parsed objects share one schema gate', as
   assert.throws(() => parsePlayerDocument('{broken'), /Invalid presentation JSON/)
 })
 
-test('PPTX files exported by PPTist expose their embedded web playback document', async () => {
+test('XSlide reads new and legacy embedded documents and prioritizes the current source', async () => {
   const source = JSON.stringify({
     schemaVersion: 4,
     width: 1000,
@@ -179,10 +180,21 @@ test('PPTX files exported by PPTist expose their embedded web playback document'
   const document = await readPlayerDocument(pptx)
   assert.equal(document.slides[0].elements[0].widgetId, 'widget-stable-one')
 
+  assert.equal(XSLIDE_PPTX_EMBEDDED_DOCUMENT_PATH, 'xslide/presentation.json')
+  assert.equal(PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH, 'pptist/presentation.json')
+  zip.file(XSLIDE_PPTX_EMBEDDED_DOCUMENT_PATH, source.replace('widget-stable-one', 'current'))
+  const readCurrent = async () => readPlayerDocument(await zip.generateAsync({ type: 'uint8array' }))
+  assert.equal((await readCurrent()).slides[0].elements[0].widgetId, 'current')
+  zip.file(XSLIDE_PPTX_EMBEDDED_DOCUMENT_PATH, '{')
+  await assert.rejects(readCurrent, /Invalid presentation JSON/)
+  zip.remove(PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH)
+  zip.file(XSLIDE_PPTX_EMBEDDED_DOCUMENT_PATH, source)
+  assert.equal((await readCurrent()).slides[0].elements[0].widgetId, 'widget-stable-one')
+
   const plainPptx = new JSZip()
   plainPptx.file('ppt/presentation.xml', '<p:presentation/>')
   const unsupported = await plainPptx.generateAsync({ type: 'uint8array' })
-  await assert.rejects(() => readPlayerDocument(unsupported), /does not contain an embedded PPTist presentation/)
+  await assert.rejects(() => readPlayerDocument(unsupported), /does not contain an embedded XSlide presentation/)
 })
 
 test('resource audit distinguishes portable links from session and host-relative URLs', () => {

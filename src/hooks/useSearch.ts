@@ -216,14 +216,14 @@ export default () => {
 
   const clearHighlights = () => {
     slideRanges.clear()
-    registry?.delete('pptist-search')
-    registry?.delete('pptist-search-active')
+    registry?.delete('xslide-search')
+    registry?.delete('xslide-search-active')
   }
 
   const setActiveHighlight = () => {
     const range = slideRanges.get(searchIndex.value)
-    if (range && Highlight) registry?.set('pptist-search-active', new Highlight(range))
-    else registry?.delete('pptist-search-active')
+    if (range && Highlight) registry?.set('xslide-search-active', new Highlight(range))
+    else registry?.delete('xslide-search-active')
   }
 
   const highlightCurrentSlide = () => {
@@ -255,7 +255,7 @@ export default () => {
       }
       index += target.matches.length
     }
-    registry.set('pptist-search', highlight)
+    registry.set('xslide-search', highlight)
     setActiveHighlight()
   }
 

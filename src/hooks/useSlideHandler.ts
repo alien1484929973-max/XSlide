@@ -198,9 +198,11 @@ export default () => {
   }
 
   const isEmptySlide = computed(() => {
-    if (slides.value.length > 1) return false
-    if (slides.value[0].elements.length > 0) return false
-    return true
+    const first = slides.value[0]
+    if (!first) return true
+    if (slides.value.length > 1 || first.elements.length || first.hidden || first.remark || first.notes?.length || first.sectionTag) return false
+    const background = first.background
+    return !background || (background.type === 'solid' && background.color === theme.value.backgroundColor)
   })
 
   return {

@@ -14,7 +14,7 @@ import { startLocalServer } from '../local-server.mjs'
 const presentation = () => ({ schemaVersion: 5, title: 'Test', width: 1000, height: 562.5, theme: { themeColors: ['#123456'] }, slides: [{ id: 'slide', elements: [] }], lastSlideIndex: 0 })
 
 test('local document saves persist and only one concurrent revision wins', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'pptist-documents-'))
+  const directory = await mkdtemp(join(tmpdir(), 'xslide-documents-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const store = await createLocalDocumentStore(directory)
   const first = await store.create('Test', presentation())
@@ -130,7 +130,7 @@ test('closing a browser poll removes its editor immediately', async () => {
 })
 
 test('local HTTP runtime rejects foreign origins, missing agent tokens and path traversal', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'pptist-http-'))
+  const directory = await mkdtemp(join(tmpdir(), 'xslide-http-'))
   const frontendDirectory = join(directory, 'frontend')
   await mkdir(frontendDirectory)
   await writeFile(join(frontendDirectory, 'index.html'), '<html><head></head><body>Editor</body></html>')
@@ -140,7 +140,9 @@ test('local HTTP runtime rejects foreign origins, missing agent tokens and path 
   })
   const request = (path, init) => fetch(`${server.url}${path}`, init)
   const authorization = { Authorization: `Bearer ${server.token}` }
-  assert.match(await (await request('/')).text(), /pptist-mode/)
+  const html = await (await request('/')).text()
+  assert.match(html, /name="xslide-mode" content="local"/)
+  assert.match(html, /name="pptist-mode" content="local"/)
   assert.equal((await request('/api/agent/health')).status, 401)
   assert.equal((await request('/api/agent/health', { headers: { ...authorization, Origin: 'https://evil.example' } })).status, 403)
   const foreignHostStatus = await new Promise((done, reject) => {
@@ -158,7 +160,22 @@ test('local HTTP runtime rejects foreign origins, missing agent tokens and path 
   const created = await request('/api/cloud/documents', { method: 'POST', headers: { ...authorization, 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'Local', content: presentation() }) })
   assert.equal(created.status, 201)
   const { document } = await created.json()
+  assert.equal(document.slideCount, 1)
   assert.equal((await (await request('/api/cloud/documents', { headers: authorization })).json()).documents[0].id, document.id)
+  const path = '/api/cloud/documents/' + document.id
+  const copy = await (await request(path + '/duplicate', { method: 'POST', headers: authorization })).json()
+  assert.notEqual(copy.document.id, document.id)
+  assert.equal(copy.document.slideCount, 1)
+  assert.equal(copy.document.content.title, copy.document.title)
+  const content = presentation()
+  content.slides.push({ id: 'second', elements: [] })
+  const updated = await (await request(path, {
+    method: 'PUT',
+    headers: { ...authorization, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...document, content }),
+  })).json()
+  assert.equal(updated.document.slideCount, 2)
+  assert.equal('content' in updated.document, false)
   const runtime = JSON.parse(await readFile(server.runtimePath, 'utf8'))
   assert.equal(runtime.url, server.url)
   assert.equal(runtime.protocolVersion, 1)

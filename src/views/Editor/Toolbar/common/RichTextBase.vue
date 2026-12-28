@@ -256,9 +256,10 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, watch } from 'vue'
+import { ref, watch, onBeforeUnmount } from 'vue'
 import { storeToRefs } from 'pinia'
 import api from '@/services'
+import { readTemplateStream } from '@/utils/aiTemplateStream'
 import { useMainStore } from '@/store'
 import emitter, { EmitterEvents } from '@/utils/emitter'
 import { FONTS, FONT_SIZE_OPTIONS } from '@/configs/font'
@@ -302,9 +303,13 @@ const AIPopoverVisible = ref(false)
 const isAIWriting = ref(false)
 
 watch(richTextAttrs, () => linkPopoverVisible.value = false)
-watch(handleElementId, () => {
-  if (isAIWriting.value) isAIWriting.value = false
-})
+let writingTask = 0
+const cancelWriting = () => {
+  writingTask++
+  isAIWriting.value = false
+}
+watch(handleElementId, cancelWriting)
+onBeforeUnmount(cancelWriting)
 
 const openLinkPopover = () => {
   link.value = richTextAttrs.value.link
@@ -337,37 +342,21 @@ const execAI = async (command: string) => {
 
   if (!content) return message.error('没有可以执行的文本内容')
 
-  let resultText = ''
-
-  const stream = await api.AI_Writing({
-    content: htmlToText(content),
-    command,
-  })
-  if (typeof stream === 'object' && stream.state === -1) {
-    return message.error('该模型API的并发数过高，请更换其他模型重试')
-  }
-
+  if (isAIWriting.value) return
   isAIWriting.value = true
-
-  const reader: ReadableStreamDefaultReader = stream.body.getReader()
-  const decoder = new TextDecoder('utf-8')
-  
-  const readStream = () => {
-    reader.read().then(({ done, value }) => {
-      if (!isAIWriting.value) return
-      if (done) {
-        isAIWriting.value = false
-        return
-      }
-
-      const chunk = decoder.decode(value, { stream: true })
-      resultText += chunk
-      emitRichTextCommand('replace', resultText)
-
-      readStream()
-    })
+  const task = ++writingTask
+  try {
+    const stream = await api.AI_Writing({ content: htmlToText(content), command })
+    const text = await readTemplateStream(stream)
+    if (!text.trim()) throw new Error('empty response')
+    if (task === writingTask) emitRichTextCommand('replace', text)
   }
-  readStream()
+  catch {
+    if (task === writingTask) message.error('未获取有效的改写结果，原文已保留')
+  }
+  finally {
+    if (task === writingTask) isAIWriting.value = false
+  }
 }
 </script>
 

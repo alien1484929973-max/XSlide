@@ -13,6 +13,7 @@ import type {
 } from './types'
 import { renderPresentationChart, type PlayerChartData, type PlayerChartType } from './chart'
 import { renderPresentationWidget } from './widgets'
+import { playerClass, setPlayerData } from './dom'
 import type { WidgetRuntime } from './widgetRuntime'
 import tinycolor from 'tinycolor2'
 import {
@@ -25,7 +26,7 @@ import {
   presentationTableRowHeight,
   presentationTableText,
   readTableFormulaText,
-} from '@pptist/presentation-core'
+} from '@xslide/presentation-core'
 import { resolvePlayerResourceUrl } from './resources'
 import { PRESENTATION_IMAGE_CLIP_PATHS } from './image'
 
@@ -123,7 +124,7 @@ const renderText = (context: ElementRendererContext) => {
   const element = context.element as TextElementData
   const content = context.container.ownerDocument.createElement('div')
   const inset = element.inset || [10, 10, 10, 10]
-  content.className = 'pptist-player-text ProseMirror-static'
+  content.className = playerClass('text') + ' ProseMirror-static'
   content.style.boxSizing = 'border-box'
   content.style.width = element.vertical && !element.fixedHeight ? 'auto' : '100%'
   content.style.height = !element.vertical && !element.fixedHeight ? 'auto' : '100%'
@@ -137,6 +138,7 @@ const renderText = (context: ElementRendererContext) => {
   content.style.writingMode = element.vertical ? 'vertical-rl' : 'horizontal-tb'
   content.style.textShadow = shadowStyle(element.shadow)
   content.style.border = outlineStyle(element.outline)
+  content.style.setProperty('--xslide-paragraph-space', `${element.paragraphSpace ?? 5}px`)
   content.style.setProperty('--pptist-paragraph-space', `${element.paragraphSpace ?? 5}px`)
   if (element.fixedHeight) {
     content.style.display = 'flex'
@@ -165,7 +167,7 @@ type ImageElementData = PlayerElement & {
 const renderImage = (context: ElementRendererContext) => {
   const element = context.element as ImageElementData
   const wrapper = context.container.ownerDocument.createElement('div')
-  wrapper.className = 'pptist-player-image'
+  wrapper.className = playerClass('image')
   wrapper.style.width = '100%'
   wrapper.style.height = '100%'
   wrapper.style.position = 'relative'
@@ -319,7 +321,7 @@ const appendSvgFill = (
   svg: SVGSVGElement,
   element: ShapeElementData,
 ) => {
-  const id = `pptist-fill-${element.id.replace(/[^a-zA-Z0-9_-]/g, '')}`
+  const id = `xslide-fill-${element.id.replace(/[^a-zA-Z0-9_-]/g, '')}`
   if (!element.gradient && !element.pattern) return element.fill || 'transparent'
   const defs = svgElement(svg.ownerDocument, 'defs')
   if (element.gradient) {
@@ -374,8 +376,8 @@ const renderShape = (context: ElementRendererContext) => {
   const arrowHeadBase = arrowDirection ? blockArrowHeadBase(element, arrowDirection) : undefined
   if (arrowDirection && arrowHeadBase !== undefined) {
     const geometry = flippedBlockArrowGeometry(element, arrowDirection, arrowHeadBase)
-    context.container.dataset.pptistArrowDirection = geometry.direction
-    context.container.dataset.pptistArrowHeadBase = String(geometry.headBase)
+    setPlayerData(context.container, 'arrow-direction', geometry.direction)
+    setPlayerData(context.container, 'arrow-head-base', String(geometry.headBase))
   }
 
   const svg = svgElement(context.container.ownerDocument, 'svg')
@@ -399,7 +401,7 @@ const renderShape = (context: ElementRendererContext) => {
   if (element.text?.content) {
     const text = context.container.ownerDocument.createElement('div')
     const inset = element.text.inset || [10, 10, 10, 10]
-    text.className = 'pptist-player-shape-text ProseMirror-static'
+    text.className = playerClass('shape-text') + ' ProseMirror-static'
     text.style.position = 'absolute'
     text.style.inset = '0'
     text.style.boxSizing = 'border-box'
@@ -413,6 +415,7 @@ const renderShape = (context: ElementRendererContext) => {
     text.style.fontFamily = element.text.defaultFontName || context.presentation.theme?.fontName || 'sans-serif'
     text.style.lineHeight = String(element.text.lineHeight || 1.5)
     text.style.letterSpacing = `${element.text.wordSpace || 0}px`
+    text.style.setProperty('--xslide-paragraph-space', `${element.text.paragraphSpace ?? 5}px`)
     text.style.setProperty('--pptist-paragraph-space', `${element.text.paragraphSpace ?? 5}px`)
     text.innerHTML = context.sanitizeHtml(element.text.content)
     prepareRichTextLinks(text, context)
@@ -452,7 +455,7 @@ const renderLine = (context: ElementRendererContext) => {
   for (const [index, pointType] of (element.points || ['', '']).entries()) {
     if (!pointType) continue
     const marker = svgElement(svg.ownerDocument, 'marker')
-    const markerId = `pptist-line-${element.id.replace(/[^a-zA-Z0-9_-]/g, '')}-${index}`
+    const markerId = `xslide-line-${element.id.replace(/[^a-zA-Z0-9_-]/g, '')}-${index}`
     markerIds[index] = markerId
     marker.id = markerId
     const size = Math.max(2, element.width)
@@ -493,7 +496,7 @@ const renderTable = (context: ElementRendererContext) => {
   const { element } = context
   const doc = context.container.ownerDocument
   const table = context.container.ownerDocument.createElement('table')
-  table.className = 'pptist-player-table'
+  table.className = playerClass('table')
   table.style.width = '100%'
   table.style.borderCollapse = 'collapse'
   const colgroup = context.container.ownerDocument.createElement('colgroup')
@@ -527,7 +530,7 @@ const renderTable = (context: ElementRendererContext) => {
       if (themeColor) td.style.background = isRowAccent || isColAccent ? themeColor : themeRows[rowIndex % 2]
       if (style.backcolor) td.style.background = String(style.backcolor)
       const text = context.container.ownerDocument.createElement('div')
-      text.className = 'pptist-player-cell-text'
+      text.className = playerClass('cell-text')
       if (cell.formula !== undefined) {
         const value = results.get(`${rowIndex}_${colIndex}`) ?? null
         text.textContent = formatTableFormulaValue(value, cell.formulaDecimalPlaces)
@@ -590,7 +593,7 @@ const renderMedia = (context: ElementRendererContext) => {
   }
 
   const wrapper = context.container.ownerDocument.createElement('div')
-  wrapper.className = 'pptist-player-audio'
+  wrapper.className = playerClass('audio')
   const button = context.container.ownerDocument.createElement('button')
   button.type = 'button'
   button.setAttribute('aria-label', '播放或暂停音频')
@@ -630,7 +633,7 @@ type ChartElementData = PlayerElement & {
 const renderChart = (context: ElementRendererContext) => {
   const element = context.element as ChartElementData
   const host = context.container.ownerDocument.createElement('div')
-  host.className = 'pptist-player-chart'
+  host.className = playerClass('chart')
   host.style.width = '100%'
   host.style.height = '100%'
   host.style.background = element.fill || 'transparent'
@@ -680,8 +683,8 @@ export const renderElement = (
   onCleanup: (cleanup: () => void) => void = () => {},
 ) : RenderElementResult => {
   const root = ownerDocument.createElement('div')
-  root.className = 'pptist-player-element'
-  root.dataset.pptistElementId = element.id
+  root.className = playerClass('element')
+  setPlayerData(root, 'element-id', element.id)
   root.style.left = `${element.left}px`
   root.style.top = `${element.top}px`
   root.style.zIndex = String(index + 1)
@@ -716,14 +719,14 @@ export const renderElement = (
     options.onUnsupportedElement?.(element)
     if (options.showUnsupported !== false) {
       const placeholder = ownerDocument.createElement('div')
-      placeholder.className = 'pptist-player-unsupported'
+      placeholder.className = playerClass('unsupported')
       placeholder.textContent = `暂不支持：${element.type}`
       root.appendChild(placeholder)
     }
   }
 
   if (element.link) {
-    root.classList.add('pptist-player-link')
+    root.classList.add('xslide-player-link', 'pptist-player-link')
     root.addEventListener('click', event => {
       event.stopPropagation()
       if (element.link?.type === 'slide') onSlideLink(element.link.target)

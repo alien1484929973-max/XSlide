@@ -92,7 +92,7 @@ export const mediaUploadErrorMessage = (error: unknown) => {
   if (error.code === 'media_too_large') return '媒体文件超过允许的大小'
   if (error.code === 'upload_aborted') return '媒体上传已取消'
   if (error.code === 'transient_media_unreadable') return '文稿中的临时媒体已经失效，请重新选择文件或重新导入PPTX'
-  if (error.code === 'not_found') return '当前云文稿不存在，无法建立媒体目录'
+  if (error.code === 'not_found') return '当前文稿不存在，无法建立媒体目录'
   return '媒体上传失败，请检查网络和媒体中心状态'
 }
 

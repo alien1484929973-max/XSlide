@@ -4,7 +4,7 @@ import { DOMParser, XMLSerializer, type Node as XmldomNode } from '@xmldom/xmldo
 import JSZip from 'jszip'
 import {
   createLegacyPptAnimations,
-  embedPptistPresentationDocument,
+  embedXSlidePresentationDocument,
   parsePptxImportMetadata,
   type PptxXmlRuntime,
 } from '../src/index'
@@ -84,7 +84,7 @@ test('PPTX metadata follows Office page order, omits orphan slides and detects t
   zip.file('ppt/slides/slide1.xml', '<p:sld xmlns:p="urn:p" show="true"/>')
   zip.file('ppt/slides/slide2.xml', '<p:sld xmlns:p="urn:p"/>')
   zip.file('ppt/slides/slide3.xml', slideXml.replace('<p:sld ', '<p:sld show="0" '))
-  await embedPptistPresentationDocument(zip, { slides: [{ id: 'original', elements: [] }] })
+  await embedXSlidePresentationDocument(zip, { slides: [{ id: 'original', elements: [] }] })
   const result = await parsePptxImportMetadata(await zip.generateAsync({ type: 'arraybuffer' }), xmlRuntime)
   assert.equal(result.hasEmbeddedSource, true)
   assert.equal(result.incomplete, undefined)
@@ -93,6 +93,15 @@ test('PPTX metadata follows Office page order, omits orphan slides and detects t
   assert.equal(result.slides[0].transition?.type, 'morph')
   assert.equal(result.slides[0].animationTimeline?.animations[0].target.sourceShapeId, '4')
   assert.equal(result.slides[1].animationTimeline, undefined)
+})
+
+test('legacy source parts are detected before prompting for the Office or interactive version', async () => {
+  const zip = new JSZip()
+  zip.file('pptist/presentation.json', '{}')
+  zip.file('ppt/slides/slide1.xml', slideXml)
+  const result = await parsePptxImportMetadata(await zip.generateAsync({ type: 'arraybuffer' }), xmlRuntime)
+  assert.equal(result.hasEmbeddedSource, true)
+  assert.equal(result.slides[0].sourceElements[0].shapeId, '4')
 })
 
 test('PPTX visibility accepts Office boolean representations and defaults to visible', async () => {
@@ -112,7 +121,7 @@ test('empty manifests ignore stale slide parts and broken Office links still all
   const empty = await parsePptxImportMetadata(await zip.generateAsync({ type: 'arraybuffer' }), xmlRuntime)
   assert.equal(empty.slides.length, 0)
   assert.equal(empty.incomplete, undefined)
-  await embedPptistPresentationDocument(zip, { slides: [{ id: 'original', elements: [] }] })
+  await embedXSlidePresentationDocument(zip, { slides: [{ id: 'original', elements: [] }] })
   zip.file('ppt/presentation.xml', '<p:presentation xmlns:p="urn:p"><p:sldIdLst><p:sldId id="300"/></p:sldIdLst></p:presentation>')
   const broken = await parsePptxImportMetadata(await zip.generateAsync({ type: 'arraybuffer' }), xmlRuntime)
   assert.equal(broken.hasEmbeddedSource, true)

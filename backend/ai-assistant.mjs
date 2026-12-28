@@ -1,16 +1,17 @@
 import { readFile } from 'node:fs/promises'
 import { localError } from './local-documents.mjs'
+import { envSource, envValue } from './env.mjs'
 
 const MAX_CONTEXT_BYTES = 600_000
 const MAX_OPERATIONS = 200
 const OPERATION_NAMES = new Set(['element.add', 'element.update', 'element.remove', 'element.order', 'slide.add', 'slide.update', 'slide.remove', 'slide.order'])
 
-export const AI_SYSTEM_PROMPT = `You create and edit native PPTist presentations. Return one JSON object only, never Markdown.
-For action=create return {"action":"create","summary":"short Chinese summary","content":<complete PPTist document>}.
+export const AI_SYSTEM_PROMPT = `You create and edit native XSlide presentations. Return one JSON object only, never Markdown.
+For action=create return {"action":"create","summary":"short Chinese summary","content":<complete XSlide document>}.
 For action=edit return {"action":"edit","summary":"short Chinese summary","operations":[<typed operations>]}.
 Never emit JavaScript, arbitrary JSON patches, or extra fields at the root. Preserve every existing id, type, morphKey, source and unselected element unless the user explicitly requests a change.
 Document coordinates use the supplied width and height, origin at top left. Every slide has a unique id and elements array. Text and shapes must stay inside the canvas with generous spacing and enough height for their font size.
-For new presentations use schemaVersion 5, a complete theme, 6 slides by default, solid backgrounds, and native editable text/shape/chart/table elements. Do not make whole-slide screenshots. Prefer a restrained visual system with one accent color, strong titles, short body copy and varied layouts.
+For new presentations use schemaVersion 6, a complete theme, 6 slides by default, solid backgrounds, and native editable text/shape/chart/table elements. Do not make whole-slide screenshots. Prefer a restrained visual system with one accent color, strong titles, short body copy and varied layouts.
 For create, honor task.context.requirements.slideCount when present and use its style as a visual and instructional direction. Keep every page distinct; a cover, agenda, content, practice and summary may be used only when they suit the request.
 Text elements require type,id,left,top,width,height,rotate,content,defaultFontName,defaultColor. HTML may only contain p,span,br,strong,b,em,i,u,s,strike,sup,sub,ul,ol,li,div,a. Use inline font-size styles for deliberate typography.
 Shape elements require type,id,left,top,width,height,rotate,viewBox:[w,h],path,fill. Rectangle path: M 0 0 L w 0 L w h L 0 h Z. Shape text is optional and requires content,defaultFontName,defaultColor,align.
@@ -105,10 +106,10 @@ export const requestAiDraft = async ({ settings, task, fetchImpl = fetch, signal
 }
 
 export const initialAiSettings = async () => {
-  const keyFile = process.env.PPTIST_AI_API_KEY_FILE
+  const { value, file } = envSource('AI_API_KEY')
   return {
-    baseUrl: process.env.PPTIST_AI_BASE_URL || '',
-    model: process.env.PPTIST_AI_MODEL || '',
-    apiKey: process.env.PPTIST_AI_API_KEY || (keyFile ? (await readFile(keyFile, 'utf8')).trim() : ''),
+    baseUrl: envValue('AI_BASE_URL') || '',
+    model: envValue('AI_MODEL') || '',
+    apiKey: value || (file ? (await readFile(file, 'utf8')).trim() : ''),
   }
 }

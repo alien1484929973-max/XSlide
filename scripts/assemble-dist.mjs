@@ -9,7 +9,19 @@ const finalDist = join(root, 'dist')
 await rm(stagedDist, { recursive: true, force: true })
 await mkdir(stagedDist, { recursive: true })
 await cp(join(root, '.build', 'frontend'), join(stagedDist, 'public'), { recursive: true })
-await cp(join(root, 'backend'), join(stagedDist, 'backend'), { recursive: true })
+// Never include local documents, runtime settings, logs, personal .env files or test fixtures in a release.
+const backendSource = join(root, 'backend')
+const backendTarget = join(stagedDist, 'backend')
+await mkdir(backendTarget, { recursive: true })
+for (const entry of await readdir(backendSource, { withFileTypes: true })) {
+  if (!entry.isFile()) continue
+  const publish = entry.name.endsWith('.mjs') && !entry.name.endsWith('.test.mjs')
+  if (publish || entry.name === 'README.md' || entry.name === 'local.env.example') {
+    await cp(join(backendSource, entry.name), join(backendTarget, entry.name))
+    await chmod(join(backendTarget, entry.name), 0o644)
+  }
+}
+await chmod(backendTarget, 0o755)
 const downloads = join(stagedDist, 'public', 'downloads')
 await mkdir(downloads, { recursive: true })
 for (const entry of await readdir(join(root, 'release'))) {
@@ -21,12 +33,6 @@ await cp(
   join(root, 'docs', 'presentation-player-usage.md'),
   join(downloads, 'presentation-player-usage.md'),
 )
-await chmod(join(stagedDist, 'backend'), 0o755)
-for (const entry of await readdir(join(stagedDist, 'backend'))) {
-  if (entry.endsWith('.mjs') || entry.endsWith('.md')) {
-    await chmod(join(stagedDist, 'backend', entry), 0o644)
-  }
-}
 await rm(finalDist, { recursive: true, force: true })
 try {
   await rename(stagedDist, finalDist)

@@ -26,16 +26,17 @@ test('shared upload adapter sends optimized bytes and returns a usable public We
   await new Promise(done => server.listen(0, '127.0.0.1', done))
   t.after(() => new Promise(done => server.close(done)))
   const origin = `http://127.0.0.1:${server.address().port}`
-  process.env.PPTIST_MEDIA_API_BASE = `${origin}/api`
-  process.env.PPTIST_MEDIA_PUBLIC_BASE = origin
+  process.env.XSLIDE_MEDIA_API_BASE = `${origin}/api`
+  process.env.XSLIDE_MEDIA_PUBLIC_BASE = origin
   const { uploadRemoteMedia } = await import('../media.mjs')
-  const upload = (body, kind, filename, type) => {
+  const upload = (body, kind, filename, type, mediaPrefix = 'xslide/local/test') => {
     const req = Readable.from([body])
     req.headers = { 'content-type': type, 'content-length': String(body.length) }
-    return uploadRemoteMedia({ req, apiKey: 'test-media-key', mediaPrefix: 'pptist/local/test', requestUrl: new URL(`${origin}/upload?${new URLSearchParams({ kind, filename })}`) })
+    return uploadRemoteMedia({ req, apiKey: 'test-media-key', mediaPrefix, requestUrl: new URL(`${origin}/upload?${new URLSearchParams({ kind, filename })}`) })
   }
   const png = await sharp({ create: { width: 3000, height: 1800, channels: 4, background: { r: 30, g: 60, b: 90, alpha: 0.5 } } }).png().toBuffer()
   const { asset } = await upload(png, 'image', '图片.png', 'image/png')
+  assert.match(asset.path, /^xslide\/local\/test\//)
   assert.equal(asset.extension, 'webp')
   assert.equal(asset.mimeType, 'image/webp')
   assert.equal(asset.optimization.originalSize, png.length)
@@ -50,7 +51,8 @@ test('shared upload adapter sends optimized bytes and returns a usable public We
   assert.equal(metadata.hasAlpha, true)
   assert.equal(asset.size, webp.length)
   const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><circle cx="5" cy="5" r="4"/></svg>')
-  const vector = await upload(svg, 'svg', 'vector.svg', 'image/svg+xml')
+  const vector = await upload(svg, 'svg', 'vector.svg', 'image/svg+xml', 'pptist/local/test')
+  assert.match(vector.asset.path, /^pptist\/local\/test\//)
   assert.equal(vector.asset.optimization, undefined)
   assert.equal(vector.asset.extension, 'svg')
   assert.deepEqual(Buffer.from(await (await fetch(vector.asset.publicUrl)).arrayBuffer()), svg)

@@ -12,7 +12,7 @@ if (!npmCli) throw new Error('npm_execpath is required to verify the packed cons
 const execNpm = (args, options) => exec(process.execPath, [npmCli, ...args], options)
 const packageDirectory = dirname(fileURLToPath(new URL('../package.json', import.meta.url)))
 const typescriptCli = fileURLToPath(new URL('../../../node_modules/typescript/bin/tsc', import.meta.url))
-const temporaryDirectory = await mkdtemp(join(tmpdir(), 'pptist-player-consumer-'))
+const temporaryDirectory = await mkdtemp(join(tmpdir(), 'xslide-player-consumer-'))
 const packDirectory = join(temporaryDirectory, 'pack')
 const consumerDirectory = join(temporaryDirectory, 'consumer')
 
@@ -34,7 +34,7 @@ try {
   await readFile(tarball)
 
   await writeFile(join(consumerDirectory, 'package.json'), JSON.stringify({
-    name: 'pptist-player-isolated-consumer',
+    name: 'xslide-player-isolated-consumer',
     private: true,
     type: 'module',
   }, null, 2), 'utf8')
@@ -51,11 +51,12 @@ try {
   await writeFile(smokeFile, `
 import assert from 'node:assert/strict'
 import {
+  XSLIDE_PPTX_EMBEDDED_DOCUMENT_PATH,
   PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH,
   analyzePresentationResources,
   parsePlayerDocument,
   readPlayerDocument,
-} from 'pptist-presentation-player'
+} from 'xslide-presentation-player'
 
 const json = JSON.stringify({
   schemaVersion: 2,
@@ -67,6 +68,7 @@ const json = JSON.stringify({
   }] }],
 })
 const document = parsePlayerDocument(json)
+assert.equal(XSLIDE_PPTX_EMBEDDED_DOCUMENT_PATH, 'xslide/presentation.json')
 assert.equal(PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH, 'pptist/presentation.json')
 assert.equal((await readPlayerDocument(new Blob([json]))).slides[0].id, 'consumer')
 assert.equal(analyzePresentationResources(document).portable, true)
@@ -76,6 +78,7 @@ assert.equal(analyzePresentationResources(document).portable, true)
   const typeSmokeFile = join(consumerDirectory, 'smoke.ts')
   await writeFile(typeSmokeFile, `
 import {
+  XSLIDE_PPTX_EMBEDDED_DOCUMENT_PATH,
   PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH,
   analyzePresentationResources,
   createPresentationPlayer,
@@ -88,7 +91,7 @@ import {
   type PlayerResourceReport,
   type PlayerWidgetPlaybackEvent,
   type PlayerWidgetStateStore,
-} from 'pptist-presentation-player'
+} from 'xslide-presentation-player'
 
 const source = '{"width":1000,"height":562.5,"slides":[]}'
 const presentation: PlayerDocument = parsePlayerDocument(source)
@@ -115,8 +118,9 @@ const widget = definePresentationWidget({
   },
 })
 createPresentationPlayer(document.createElement('div'), source, { widgets: { counter: widget }, widgetStateStore })
-const embeddedPath: 'pptist/presentation.json' = PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH
-void [report, pending, player, embeddedPath]
+const embeddedPath: 'xslide/presentation.json' = XSLIDE_PPTX_EMBEDDED_DOCUMENT_PATH
+const oldPath: 'pptist/presentation.json' = PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH
+void [report, pending, player, embeddedPath, oldPath]
 `, 'utf8')
   await exec(process.execPath, [
     typescriptCli,

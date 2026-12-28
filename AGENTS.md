@@ -1,4 +1,6 @@
-# AGENTS.md
+# XSlide 工作约定
+
+独立应用在 `main` 维护。保留原仓库的 `master` 和集成基线，勿自动触发部署或包发布。当前文稿与旧版兼容约定见 [XSlide 使用与迁移](./docs/xslide.md)。
 
 本文件是 AI 在本仓库工作的首要入口。详细架构和开发流程见
 [`docs/development-guide.md`](docs/development-guide.md)。
@@ -18,7 +20,7 @@
 - `packages/presentation-core` 不得依赖 Vue、Pinia、编辑器 store 或组件。
 - `packages/presentation-player` 必须保持框架无关，不得导入根应用 `src/`。
 - 正式文稿必须通过 `src/utils/presentation.ts` 序列化和迁移。
-- 编辑器放映使用已构建的 `pptist-presentation-player` 包，不维护第二套播放规则。
+- 编辑器放映使用已构建的 `xslide-presentation-player` 包，不维护第二套播放规则。
 - 当前文稿 schema 版本定义在 `packages/presentation-core/src/types.ts`。新增持久字段必须提供
   旧数据迁移，并同步播放器类型、校验、测试和文档。
 - Morph 配置属于目标页；手工 `links` 优先，`excludedToElementIds` 禁止自动重连。

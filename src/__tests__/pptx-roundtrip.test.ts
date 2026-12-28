@@ -6,10 +6,10 @@ import JSZip from 'jszip'
 import PptxGenJS from 'pptxgenjs'
 // Node resolves the UMD "main" by default. Exercise the ESM entry used by Vite.
 import { parse } from 'pptxtojson/dist/index.js'
-import { CURRENT_PRESENTATION_SCHEMA_VERSION, parsePptxImportMetadata } from '@pptist/presentation-core'
+import { CURRENT_PRESENTATION_SCHEMA_VERSION, parsePptxImportMetadata } from '@xslide/presentation-core'
 import { getChartOption } from '../../packages/presentation-player/src/chart'
 import { readPlayerDocument } from '../../packages/presentation-player/src/schema'
-import { exportPptxTextMargin, postProcessPptxExport, pptistPptxObjectName, renderPptxChartImage } from '../utils/pptxExport'
+import { exportPptxTextMargin, postProcessPptxExport, xslidePptxObjectName, renderPptxChartImage } from '../utils/pptxExport'
 import {
   assignPptxElementSources,
   fitPptxPage,
@@ -38,7 +38,7 @@ test('PPTX keeps static funnel artwork, timing and external edits separate from 
   const slide = deck.addSlide()
   slide.hidden = true
   slide.addImage({
-    objectName: pptistPptxObjectName(chart.id), data: renderPptxChartImage(chart, option),
+    objectName: xslidePptxObjectName(chart.id), data: renderPptxChartImage(chart, option),
     x: 0, y: 0, w: 4.2, h: 2.4,
   })
   const inset: TextInset = [4, 0, 12, 8]
@@ -75,7 +75,7 @@ test('PPTX keeps static funnel artwork, timing and external edits separate from 
   const metadata = await parsePptxImportMetadata(edited)
   assert.equal(metadata.hasEmbeddedSource, true)
   assert.equal(metadata.slides[0].hidden, undefined)
-  const picture = metadata.slides[0].sourceElements.find(item => item.name === 'pptist:chart')
+  const picture = metadata.slides[0].sourceElements.find(item => item.name === 'xslide:chart')
   assert.equal(picture?.kind, 'pic')
   assert.equal(metadata.slides[0].animationTimeline?.animations[0].target.sourceShapeId, picture?.shapeId)
   // xmldom is XML-only. Let the Office parser use its Node HTML fallback.

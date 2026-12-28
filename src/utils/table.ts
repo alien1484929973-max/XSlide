@@ -3,7 +3,7 @@ import { nanoid } from 'nanoid'
 import {
   calculateTableFormulas, formatTableFormulaValue, getHiddenTableCells, presentationTableText, readTableFormulaText,
   updateTableFormulaReferences, type TableFormulaStructureChange,
-} from '@pptist/presentation-core'
+} from '@xslide/presentation-core'
 import type { TableCell } from '@/types/slides'
 import { parseTableText, serializeTableText, plainTextToTableHTML, setTableTextAttrs, type TableTextAttrs } from '@/utils/prosemirror/table'
 
@@ -11,7 +11,7 @@ export {
   TABLE_FORMULA_FUNCTIONS, calculateTableFormulas, formatTableFormulaValue, getHiddenTableCells,
   getTableCellAddress, isTableFormulaError, updateTableFormulaReferences,
   type TableFormulaError, type TableFormulaStructureChange, type TableFormulaValue,
-} from '@pptist/presentation-core'
+} from '@xslide/presentation-core'
 
 export const changeTableStructure = (data: TableCell[][], change: TableFormulaStructureChange) => {
   const { axis, index, remove } = change

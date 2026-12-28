@@ -4,7 +4,7 @@ import {
   resolveAnimationDirection,
   supportedDirectionsForEffect,
   type AnimationDirection,
-} from '@pptist/presentation-core'
+} from '@xslide/presentation-core'
 import type { AnimationType, PPTAnimation, TurningMode } from '@/types/slides'
 
 export const ANIMATION_DEFAULT_DURATION = 1000

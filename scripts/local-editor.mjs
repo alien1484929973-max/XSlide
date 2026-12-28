@@ -3,12 +3,14 @@ import { access, mkdir, open, readFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
+import { envValue } from '../backend/env.mjs'
 
 const repository = fileURLToPath(new URL('../', import.meta.url))
 const action = process.argv[2] || 'start'
 const rebuild = process.argv.includes('--rebuild')
-const directory = resolve(process.env.PPTIST_LOCAL_DATA_DIR || join(repository, 'backend/data/local-editor'))
+const directory = resolve(envValue('LOCAL_DATA_DIR') || join(repository, 'backend/data/local-editor'))
 const runtimePath = join(directory, 'runtime.json')
+const frontendDirectory = resolve(envValue('LOCAL_FRONTEND_DIR') || join(repository, '.build/frontend'))
 
 const request = async (runtime, path, method = 'GET') => {
   const url = new URL(runtime.url)
@@ -35,20 +37,20 @@ const run = async () => {
   const runtime = await readRuntime()
   const healthy = runtime && await request(runtime, '/api/agent/health').then(() => true, () => false)
   if (action === 'status') {
-    process.stdout.write(healthy ? `PPTist: ${runtime.url}\n` : 'PPTist is stopped.\n')
+    process.stdout.write(healthy ? `XSlide: ${runtime.url}\n` : 'XSlide is stopped.\n')
     return
   }
   if (action === 'stop') {
     if (healthy) await request(runtime, '/api/agent/shutdown', 'POST')
-    process.stdout.write(healthy ? 'PPTist stopped.\n' : 'PPTist is already stopped.\n')
+    process.stdout.write(healthy ? 'XSlide stopped.\n' : 'XSlide is already stopped.\n')
     return
   }
   if (healthy) {
     if (rebuild) throw new Error('Stop the local editor before rebuilding')
-    process.stdout.write(`PPTist: ${runtime.url}\n`)
+    process.stdout.write(`XSlide: ${runtime.url}\n`)
     return
   }
-  if (rebuild || !await access(join(repository, '.build/frontend/index.html')).then(() => true, () => false)) await build()
+  if (rebuild || !await access(join(frontendDirectory, 'index.html')).then(() => true, () => false)) await build()
   await mkdir(directory, { recursive: true, mode: 0o700 })
   if (process.platform === 'win32') {
     const identity = spawnSync('whoami.exe', [], { encoding: 'utf8', windowsHide: true })
@@ -60,7 +62,7 @@ const run = async () => {
   const errors = await open(join(directory, 'server-error.log'), 'a', 0o600)
   const child = spawn(process.execPath, [join(repository, 'backend/local-server.mjs')], {
     cwd: repository, detached: true, windowsHide: true, stdio: ['ignore', output.fd, errors.fd],
-    env: { ...process.env, PPTIST_LOCAL_DATA_DIR: directory },
+    env: { ...process.env, XSLIDE_LOCAL_DATA_DIR: directory, XSLIDE_LOCAL_FRONTEND_DIR: frontendDirectory },
   })
   let failure
   child.on('error', error => {
@@ -71,15 +73,15 @@ const run = async () => {
   await errors.close()
   for (let attempt = 0; attempt < 40; attempt++) {
     if (failure) throw failure
-    if (child.exitCode !== null) throw new Error('Local server exited. See backend/data/local-editor/server-error.log')
+    if (child.exitCode !== null) throw new Error(`XSlide local server exited. See ${join(directory, 'server-error.log')}`)
     const next = await readRuntime()
     if (next?.pid === child.pid && await request(next, '/api/agent/health').then(() => true, () => false)) {
-      process.stdout.write(`PPTist: ${next.url}\n`)
+      process.stdout.write(`XSlide: ${next.url}\n`)
       return
     }
     await delay(250)
   }
-  throw new Error('Local server did not become ready. See backend/data/local-editor/server-error.log')
+  throw new Error(`XSlide local server did not become ready. See ${join(directory, 'server-error.log')}`)
 }
 
 run().catch(error => {

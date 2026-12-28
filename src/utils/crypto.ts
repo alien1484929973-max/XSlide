@@ -1,5 +1,6 @@
 import CryptoJS from 'crypto-js'
 
+// Shared with legacy clipboard payloads and .pptist readers. New .xslide files use JSON.
 const CRYPTO_KEY = 'pptist'
 
 /**

@@ -7,7 +7,7 @@ import {
   setDomAnimationFinalState,
   type AnimationPlanContext,
   type DomAnimationTargets,
-} from '@pptist/presentation-core'
+} from '@xslide/presentation-core'
 import { ANIMATION_CLASS_PREFIX } from '@/configs/animation'
 import type { PPTAnimation } from '@/types/slides'
 

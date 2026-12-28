@@ -6,7 +6,7 @@ import {
   timelineTargetKey,
   type TimelineAnimation,
   type TimelineTrigger,
-} from '@pptist/presentation-core'
+} from '@xslide/presentation-core'
 import type { PPTAnimation, PPTElement, Slide } from '@/types/slides'
 import { getElementRange, getLineElementPath } from './element'
 

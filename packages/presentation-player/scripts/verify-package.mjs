@@ -10,7 +10,7 @@ const packageEntryUrl = new URL(`../${packageJson.exports['.'].import}`, import.
 assert.equal(packageJson.dependencies?.vue, undefined, 'Vue must not be a package dependency')
 assert.equal(packageJson.peerDependencies?.vue, undefined, 'Vue must not be a peer dependency')
 assert.doesNotMatch(bundle, /(?:from|import\s*)\s*['"]vue(?:\/[^'"]*)?['"]/, 'bundle must not import Vue')
-assert.doesNotMatch(bundle, /@pptist\/presentation-core/, 'bundle must contain the private core instead of importing workspace source')
+assert.doesNotMatch(bundle, /@(?:xslide|pptist)\/presentation-core/, 'bundle must contain the private core instead of importing workspace source')
 assert.match(declarations, /createPresentationPlayer/, 'public declarations must expose createPresentationPlayer')
 assert.match(declarations, /renderPresentationChart/, 'public declarations must expose the chart adapter')
 assert.match(declarations, /analyzePresentationCompatibility/, 'public declarations must expose compatibility auditing')
@@ -18,6 +18,8 @@ assert.match(declarations, /readPlayerDocument/, 'public declarations must expos
 assert.match(declarations, /analyzePresentationResources/, 'public declarations must expose resource auditing')
 
 const publicApi = await import(packageEntryUrl.href)
+assert.equal(publicApi.XSLIDE_PPTX_EMBEDDED_DOCUMENT_PATH, 'xslide/presentation.json')
+assert.equal(publicApi.PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH, 'pptist/presentation.json')
 for (const name of [
   'createPresentationPlayer',
   'parsePlayerDocument',
@@ -51,6 +53,8 @@ const player = publicApi.createPresentationPlayer(host, json, {
   resourceBaseUrl: 'https://cdn.example.test/decks/demo.json',
 })
 assert.equal(player.state.slideCount, 1)
+assert.ok(host.querySelector('.xslide-player-canvas.pptist-player-canvas'))
+assert.ok(host.querySelector('[data-xslide-element-id="image"][data-pptist-element-id="image"]'))
 assert.equal(host.querySelector('img')?.src, 'https://cdn.example.test/decks/media/photo.png')
 player.destroy()
 await window.happyDOM.abort()

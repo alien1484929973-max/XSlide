@@ -22,7 +22,7 @@ if (!npmCli) throw new Error('请通过 npm run pack:player 执行打包')
 
 const { stdout, stderr } = await execFileAsync(
   process.execPath,
-  [npmCli, 'pack', '--workspace', 'pptist-presentation-player', '--pack-destination', releaseDirectory],
+  [npmCli, 'pack', '--workspace', 'xslide-presentation-player', '--pack-destination', releaseDirectory],
   { cwd: root, maxBuffer: 4 * 1024 * 1024 },
 )
 if (stdout.trim()) process.stdout.write(stdout)

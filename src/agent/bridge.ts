@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify'
+import { isLocalEditor } from '@/configs/storage'
 import { nextTick } from 'vue'
 import { useDocumentsStore, useSlidesStore, useSnapshotStore, useMainStore, useScreenStore } from '@/store'
 import { serializePresentation, migratePresentation } from '@/utils/presentation'
@@ -15,7 +16,6 @@ interface EditorCommand {
   expiresAt: number
 }
 
-export const isLocalEditor = () => document.querySelector('meta[name="pptist-mode"]')?.getAttribute('content') === 'local'
 const sanitizeHtml = (html: string) => DOMPurify.sanitize(html, {
   ALLOWED_TAGS: ['p', 'span', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'sup', 'sub', 'ul', 'ol', 'li', 'div', 'a'],
   ALLOWED_ATTR: ['style', 'href', 'target', 'rel'],
@@ -44,7 +44,7 @@ const schema = {
     'Operations commit atomically as one Undo step. dryRun returns the candidate JSON.',
     'document.create accepts title and optional full versioned content; it creates and opens a separate stored document.',
     'Save the current document before document.create or document.open when state.dirty is true.',
-    'Element props use the native PPTist types in src/types/slides.ts; nested objects are replaced as a whole.',
+    'Element props use the native XSlide types in src/types/slides.ts; nested objects are replaced as a whole.',
   ],
 }
 

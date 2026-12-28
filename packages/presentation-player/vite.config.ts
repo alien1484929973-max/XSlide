@@ -4,7 +4,7 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   resolve: {
     alias: {
-      '@pptist/presentation-core': fileURLToPath(new URL('../presentation-core/src/index.ts', import.meta.url)),
+      '@xslide/presentation-core': fileURLToPath(new URL('../presentation-core/src/index.ts', import.meta.url)),
     },
   },
   build: {

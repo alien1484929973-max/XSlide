@@ -1,5 +1,5 @@
 import type { Slide, SlideTheme } from './slides'
-import type { PresentationDocument } from '@pptist/presentation-core'
+import type { PresentationDocument } from '@xslide/presentation-core'
 
 export interface CloudUser {
   id: number

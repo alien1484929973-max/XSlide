@@ -4,13 +4,15 @@ import { mkdir, readFile, stat, unlink } from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { extname, isAbsolute, join, relative, resolve } from 'node:path'
-import { createLocalDocumentStore, atomicWriteJson, localError } from './local-documents.mjs'
+import { createLocalDocumentStore, atomicWriteJson, localError, summaryOf } from './local-documents.mjs'
 import { createAgentBridge, AGENT_PROTOCOL_VERSION } from './agent-bridge.mjs'
 import { uploadRemoteMedia, validateMediaApiKey } from './media.mjs'
 import { downloadExportImage } from './export-image.mjs'
 import { readSizedUpload } from './image-optimizer.mjs'
 import { initialAiSettings, normalizeAiSettings, requestAiDraft } from './ai-assistant.mjs'
+import { envSource, envValue } from './env.mjs'
 
+const fullDocument = document => ({ ...summaryOf(document), content: document.content })
 const repository = fileURLToPath(new URL('../', import.meta.url))
 const json = (res, status, value, headers = {}) => {
   const body = JSON.stringify(value)
@@ -34,8 +36,8 @@ const equalSecret = (a, b) => {
 const mimeTypes = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.map': 'application/json', '.tgz': 'application/gzip' }
 
 export const startLocalServer = async (options = {}) => {
-  const dataDirectory = resolve(options.dataDirectory || process.env.PPTIST_LOCAL_DATA_DIR || join(repository, 'backend/data/local-editor'))
-  const frontendDirectory = resolve(options.frontendDirectory || process.env.PPTIST_LOCAL_FRONTEND_DIR || join(repository, '.build/frontend'))
+  const dataDirectory = resolve(options.dataDirectory || envValue('LOCAL_DATA_DIR') || join(repository, 'backend/data/local-editor'))
+  const frontendDirectory = resolve(options.frontendDirectory || envValue('LOCAL_FRONTEND_DIR') || join(repository, '.build/frontend'))
   await stat(join(frontendDirectory, 'index.html')).catch(() => {
     throw localError('frontend_not_built_run_npm_run_local', 503)
   })
@@ -72,10 +74,10 @@ export const startLocalServer = async (options = {}) => {
   }
   catch (error) {
     if (error.code !== 'ENOENT') throw error
-    const keyFile = process.env.PPTIST_MEDIA_API_KEY_FILE
-    credential = { apiKey: process.env.PPTIST_MEDIA_API_KEY || (keyFile ? (await readFile(keyFile, 'utf8')).trim() : '') }
+    const { value, file } = envSource('MEDIA_API_KEY')
+    credential = { apiKey: value || (file ? (await readFile(file, 'utf8')).trim() : '') }
   }
-  const publicBase = (process.env.PPTIST_MEDIA_PUBLIC_BASE || 'https://media.kjxs.site').replace(/\/+$/, '')
+  const publicBase = (envValue('MEDIA_PUBLIC_BASE') || 'https://media.kjxs.site').replace(/\/+$/, '')
   const settings = () => ({ configured: Boolean(credential.apiKey), maskedKey: credential.apiKey ? `••••••••${credential.apiKey.slice(-4)}` : '', publicBaseUrl: publicBase, updatedAt: credential.updatedAt })
   const user = { id: 1, username: '本地' }
 
@@ -188,7 +190,7 @@ export const startLocalServer = async (options = {}) => {
         if (method === 'GET') return json(res, 200, { documents: await documents.list() })
         if (method === 'POST') {
           const body = await readJson(req)
-          return json(res, 201, { document: await documents.create(body.title, body.content) })
+          return json(res, 201, { document: fullDocument(await documents.create(body.title, body.content)) })
         }
       }
       const match = path.match(/^\/api\/cloud\/documents\/([0-9a-f-]+)(?:\/(media|duplicate))?$/i)
@@ -197,19 +199,19 @@ export const startLocalServer = async (options = {}) => {
         if (action === 'media' && method === 'PUT') {
           await documents.get(id)
           if (!credential.apiKey) throw localError('media_not_configured', 409)
-          const result = await uploadRemoteMedia({ req, apiKey: credential.apiKey, mediaPrefix: `pptist/local/ppt-${id.slice(0, 8)}`, requestUrl: url })
+          const result = await uploadRemoteMedia({ req, apiKey: credential.apiKey, mediaPrefix: `xslide/local/ppt-${id.slice(0, 8)}`, requestUrl: url })
           return json(res, 201, result)
         }
-        if (action === 'duplicate' && method === 'POST') return json(res, 201, { document: await documents.duplicate(id) })
+        if (action === 'duplicate' && method === 'POST') return json(res, 201, { document: fullDocument(await documents.duplicate(id)) })
         if (!action) {
-          if (method === 'GET') return json(res, 200, { document: await documents.get(id) })
+          if (method === 'GET') return json(res, 200, { document: fullDocument(await documents.get(id)) })
           if (method === 'PUT') {
             const body = await readJson(req)
-            return json(res, 200, { document: await documents.save(id, body.title, body.content, body.revision) })
+            return json(res, 200, { document: summaryOf(await documents.save(id, body.title, body.content, body.revision)) })
           }
           if (method === 'PATCH') {
             const body = await readJson(req)
-            return json(res, 200, { document: await documents.rename(id, body.title, body.revision) })
+            return json(res, 200, { document: summaryOf(await documents.rename(id, body.title, body.revision)) })
           }
           if (method === 'DELETE') {
             await documents.remove(id)
@@ -231,7 +233,7 @@ export const startLocalServer = async (options = {}) => {
     })
     if (!file.isFile()) throw localError('not_found', 404)
     if (extname(staticPath) === '.html') {
-      const html = (await readFile(staticPath, 'utf8')).replace('</head>', '<meta name="pptist-mode" content="local"></head>')
+      const html = (await readFile(staticPath, 'utf8')).replace('</head>', '<meta name="xslide-mode" content="local"><meta name="pptist-mode" content="local"></head>')
       res.writeHead(200, { 'Content-Type': mimeTypes['.html'], 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(html) })
       return res.end(method === 'HEAD' ? undefined : html)
     }
@@ -249,7 +251,7 @@ export const startLocalServer = async (options = {}) => {
   server.requestTimeout = 130_000
   await new Promise((done, reject) => {
     server.once('error', reject)
-    server.listen(options.port ?? Number(process.env.PPTIST_LOCAL_PORT || 5190), '127.0.0.1', done)
+    server.listen(options.port ?? Number(envValue('LOCAL_PORT') || 5190), '127.0.0.1', done)
   })
   const origin = `http://127.0.0.1:${server.address().port}`
   await atomicWriteJson(runtimePath, { url: origin, token: agentToken, pid: process.pid, protocolVersion: AGENT_PROTOCOL_VERSION })
@@ -265,7 +267,7 @@ export const startLocalServer = async (options = {}) => {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const local = await startLocalServer()
-  process.stdout.write(`PPTist local editor: ${local.url}\nAgent CLI: npm run agent -- status\n`)
+  process.stdout.write(`XSlide local editor: ${local.url}\nCLI: npm run xslide -- status\n`)
   const stop = () => local.close().then(() => process.exit(0))
   process.once('SIGINT', stop)
   process.once('SIGTERM', stop)

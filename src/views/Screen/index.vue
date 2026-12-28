@@ -1,5 +1,5 @@
 <template>
-  <div class="pptist-screen">
+  <div class="xslide-screen">
     <AudienceView v-if="isAudienceMode" />
     <BaseView :changeViewMode="changeViewMode" v-else-if="viewMode === 'base'" />
     <PresenterView :changeViewMode="changeViewMode" v-else-if="viewMode === 'presenter'" />
@@ -42,7 +42,7 @@ onUnmounted(() => {
 </script>
 
 <style lang="scss" scoped>
-.pptist-screen {
+.xslide-screen {
   width: 100%;
   height: 100%;
 }

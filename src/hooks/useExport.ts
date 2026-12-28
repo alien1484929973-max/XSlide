@@ -3,8 +3,8 @@ import { storeToRefs } from 'pinia'
 import { saveAs } from 'file-saver'
 import pptxgen from 'pptxgenjs'
 import tinycolor from 'tinycolor2'
-import { analyzePresentationResources, getChartOption } from 'pptist-presentation-player'
-import { presentationTableRowHeight } from '@pptist/presentation-core'
+import { analyzePresentationResources, getChartOption } from 'xslide-presentation-player'
+import { presentationTableRowHeight } from '@xslide/presentation-core'
 import { toPng, toJpeg } from 'html-to-image'
 import { useSlidesStore } from '@/store'
 import { CLIPPATHS, ClipPathTypes } from '@/configs/imageClip'
@@ -12,12 +12,12 @@ import type { PPTElementOutline, PPTElementShadow, PPTElementLink, Slide, TextIn
 import { getElementRange, getLineElementPath, getTableSubThemeColor } from '@/utils/element'
 import { type AST, toAST } from '@/utils/htmlParser'
 import { type SvgPoints, toPoints } from '@/utils/svgPathParser'
-import { encrypt } from '@/utils/crypto'
+import { xslideFile } from '@/utils/xslideFile'
 import { svg2Base64 } from '@/utils/svg2Base64'
 import { ExportImageDownloadError, preloadExportImages } from '@/utils/exportImage'
 import message from '@/utils/message'
 import { serializePresentation } from '@/utils/presentation'
-import { exportPptxTextMargin, postProcessPptxExport, pptistPptxObjectName, renderPptxChartImage } from '@/utils/pptxExport'
+import { exportPptxTextMargin, postProcessPptxExport, xslidePptxObjectName, renderPptxChartImage } from '@/utils/pptxExport'
 import { parseTableText, serializeTableText } from '@/utils/prosemirror/table'
 import { getHiddenTableCells, getTableDisplayData } from '@/utils/table'
 
@@ -53,10 +53,13 @@ export default () => {
   const exporting = ref(false)
 
   const setPPTXLayout = (pptx: pptxgen) => {
+    pptx.author = 'XSlide'
+    pptx.company = 'XSlide'
+    pptx.title = title.value
     if (viewportRatio.value === 0.625) pptx.layout = 'LAYOUT_16x10'
     else if (viewportRatio.value === 0.75) pptx.layout = 'LAYOUT_4x3'
     else {
-      const layoutName = 'PPTIST_CUSTOM_LAYOUT'
+      const layoutName = 'XSLIDE_CUSTOM_LAYOUT'
       pptx.defineLayout({
         name: layoutName,
         width: viewportSize.value / ratioPx2Inch.value,
@@ -116,15 +119,9 @@ export default () => {
     }
   }
 
-  // 导出pptist文件（特有 .pptist 后缀文件）
-  const exportSpecificFile = (_slides: Slide[]) => {
-    const json = {
-      ...serializePresentation(),
-      slides: _slides,
-      lastSlideIndex: 0,
-    }
-    const blob = new Blob([encrypt(JSON.stringify(json))], { type: '' })
-    saveAs(blob, `${title.value}.pptist`)
+  const exportXSlide = (selection: Slide[]) => {
+    const document = serializePresentation(selection)
+    saveAs(xslideFile(document), `${document.title}.xslide`)
   }
   
   // 导出JSON文件
@@ -495,11 +492,8 @@ export default () => {
 
   // 导出PPTX文件
   const buildPPTX = async (_slides: Slide[], masterOverwrite: boolean, ignoreMedia: boolean) => {
-    const embeddedPresentation = serializePresentation()
-    const serializedSlides = new Map(embeddedPresentation.slides.map(slide => [slide.id, slide]))
-    _slides = _slides.map(slide => serializedSlides.get(slide.id) || slide)
-    embeddedPresentation.slides = _slides
-    embeddedPresentation.lastSlideIndex = 0
+    const embeddedPresentation = serializePresentation(_slides)
+    _slides = embeddedPresentation.slides
     // Exporting a single slide or a range changes the page numbers of internal links.
     const pageNumbers = new Map(_slides.map((slide, index) => [slide.id, index + 1]))
     const getLinkOption = (link: PPTElementLink): pptxgen.HyperlinkProps | null => {
@@ -515,7 +509,7 @@ export default () => {
     if (masterOverwrite) {
       const { color: bgColor, alpha: bgAlpha } = formatColor(theme.value.backgroundColor)
       pptx.defineSlideMaster({
-        title: 'PPTIST_MASTER',
+        title: 'XSLIDE_MASTER',
         background: { color: bgColor, transparency: (1 - bgAlpha) * 100 },
       })
     }
@@ -571,7 +565,7 @@ export default () => {
           const inset = el.inset || [10, 10, 10, 10]
 
           const options: pptxgen.TextPropsOptions = {
-            objectName: pptistPptxObjectName(el.id),
+            objectName: xslidePptxObjectName(el.id),
             x: el.left / ratioPx2Inch.value,
             y: el.top / ratioPx2Inch.value,
             w: el.width / ratioPx2Inch.value,
@@ -607,7 +601,7 @@ export default () => {
 
         else if (el.type === 'image') {
           const options: pptxgen.ImageProps = {
-            objectName: pptistPptxObjectName(el.id),
+            objectName: xslidePptxObjectName(el.id),
             data: getExportImage(el.src),
             x: el.left / ratioPx2Inch.value,
             y: el.top / ratioPx2Inch.value,
@@ -701,7 +695,7 @@ export default () => {
             if (!base64SVG) continue
 
             const options: pptxgen.ImageProps = {
-              objectName: pptistPptxObjectName(el.id),
+              objectName: xslidePptxObjectName(el.id),
               data: base64SVG,
               x: el.left / ratioPx2Inch.value,
               y: el.top / ratioPx2Inch.value,
@@ -737,7 +731,7 @@ export default () => {
             const opacity = el.opacity === undefined ? 1 : el.opacity
   
             const options: pptxgen.ShapeProps = {
-              objectName: pptistPptxObjectName(el.id),
+              objectName: xslidePptxObjectName(el.id),
               x: el.left / ratioPx2Inch.value,
               y: el.top / ratioPx2Inch.value,
               w: el.width / ratioPx2Inch.value,
@@ -762,7 +756,7 @@ export default () => {
             const inset = el.text.inset || [10, 10, 10, 10]
 
             const options: pptxgen.TextPropsOptions = {
-              objectName: `pptist:text:${el.id}`,
+              objectName: `xslide:text:${el.id}`,
               x: el.left / ratioPx2Inch.value,
               y: el.top / ratioPx2Inch.value,
               w: el.width / ratioPx2Inch.value,
@@ -783,7 +777,7 @@ export default () => {
           }
           if (el.pattern) {
             const options: pptxgen.ImageProps = {
-              objectName: `pptist:pattern:${el.id}`,
+              objectName: `xslide:pattern:${el.id}`,
               data: getExportImage(el.pattern),
               x: el.left / ratioPx2Inch.value,
               y: el.top / ratioPx2Inch.value,
@@ -810,7 +804,7 @@ export default () => {
           const c = formatColor(el.color)
 
           const options: pptxgen.ShapeProps = {
-            objectName: pptistPptxObjectName(el.id),
+            objectName: xslidePptxObjectName(el.id),
             x: el.left / ratioPx2Inch.value,
             y: el.top / ratioPx2Inch.value,
             w: (maxX - minX) / ratioPx2Inch.value,
@@ -842,7 +836,7 @@ export default () => {
             })
             if (!option) throw new Error('无法生成漏斗图')
             pptxSlide.addImage({
-              objectName: pptistPptxObjectName(el.id),
+              objectName: xslidePptxObjectName(el.id),
               data: renderPptxChartImage(el, option),
               altText: el.name || '漏斗图',
               x: el.left / ratioPx2Inch.value,
@@ -874,7 +868,7 @@ export default () => {
           }
           
           const options: pptxgen.IChartOpts = {
-            objectName: pptistPptxObjectName(el.id),
+            objectName: xslidePptxObjectName(el.id),
             x: el.left / ratioPx2Inch.value,
             y: el.top / ratioPx2Inch.value,
             w: el.width / ratioPx2Inch.value,
@@ -1018,7 +1012,7 @@ export default () => {
           // pptxgenjs 3.x 根据上边距判定整组单位：不足 1 时用英寸，否则用磅。
           const marginRatio = padding[0] >= ratioPx2Inch.value ? ratioPx2Pt.value : ratioPx2Inch.value
           const options: pptxgen.TableProps = {
-            objectName: pptistPptxObjectName(el.id),
+            objectName: xslidePptxObjectName(el.id),
             margin: padding.map(value => value / marginRatio) as TextInset,
             x: el.left / ratioPx2Inch.value,
             y: el.top / ratioPx2Inch.value,
@@ -1053,7 +1047,7 @@ export default () => {
           if (!base64SVG) continue
 
           const options: pptxgen.ImageProps = {
-            objectName: pptistPptxObjectName(el.id),
+            objectName: xslidePptxObjectName(el.id),
             data: base64SVG,
             x: el.left / ratioPx2Inch.value,
             y: el.top / ratioPx2Inch.value,
@@ -1070,7 +1064,7 @@ export default () => {
         
         else if (el.type === 'widget') {
           const common = {
-            objectName: pptistPptxObjectName(el.id),
+            objectName: xslidePptxObjectName(el.id),
             x: el.left / ratioPx2Inch.value,
             y: el.top / ratioPx2Inch.value,
             w: el.width / ratioPx2Inch.value,
@@ -1095,7 +1089,7 @@ export default () => {
 
         else if (!ignoreMedia && (el.type === 'video' || el.type === 'audio')) {
           const options: pptxgen.MediaProps = {
-            objectName: pptistPptxObjectName(el.id),
+            objectName: xslidePptxObjectName(el.id),
             x: el.left / ratioPx2Inch.value,
             y: el.top / ratioPx2Inch.value,
             w: el.width / ratioPx2Inch.value,
@@ -1143,7 +1137,7 @@ export default () => {
     exportImage,
     exportImagePPTX,
     exportJSON,
-    exportSpecificFile,
+    exportXSlide,
     exportPPTX,
   }
 }

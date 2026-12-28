@@ -1,8 +1,8 @@
 import axios from './axios'
 import fetchRequest from './fetch'
 
-// export const SERVER_URL = 'http://localhost:5000'
-export const SERVER_URL = (import.meta.env.MODE === 'development') ? '/api' : 'https://server.pptist.cn'
+// Only the legacy image library, template generation and text rewriting use this endpoint.
+const SERVER_URL = (import.meta.env.VITE_XSLIDE_TOOLS_BASE?.trim() || (import.meta.env.DEV ? '/api' : 'https://server.pptist.cn')).replace(/\/+$/, '')
 
 interface ImageSearchPayload {
   query: string;

@@ -1,10 +1,11 @@
 import JSZip from 'jszip'
-import { CURRENT_PRESENTATION_SCHEMA_VERSION, PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH as CORE_PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH } from '@pptist/presentation-core'
+import { CURRENT_PRESENTATION_SCHEMA_VERSION, findEmbeddedPresentationDocument } from '@xslide/presentation-core'
 import type { PlayerDocument } from './types'
+
+export { XSLIDE_PPTX_EMBEDDED_DOCUMENT_PATH, PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH } from '@xslide/presentation-core'
 
 export const CURRENT_PLAYER_SCHEMA_VERSION = CURRENT_PRESENTATION_SCHEMA_VERSION
 export const SUPPORTED_PLAYER_SCHEMA_VERSIONS = [1, 2, 3, 4, 5, CURRENT_PLAYER_SCHEMA_VERSION] as const
-export const PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH = CORE_PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH
 
 /** Return actionable schema errors without mutating a document. */
 export const validatePlayerDocument = (input: unknown): string[] => {
@@ -135,14 +136,14 @@ const isZipPackage = (bytes: Uint8Array) => bytes.length >= 4 &&
 const readBinaryPlayerDocument = async (bytes: Uint8Array) => {
   if (!isZipPackage(bytes)) return parsePlayerDocument(new TextDecoder().decode(bytes))
   const zip = await JSZip.loadAsync(bytes)
-  const embedded = zip.file(PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH)
+  const embedded = findEmbeddedPresentationDocument(zip)
   if (!embedded) {
-    throw new TypeError('PPTX does not contain an embedded PPTist presentation document.')
+    throw new TypeError('PPTX does not contain an embedded XSlide presentation document.')
   }
   return parsePlayerDocument(await embedded.async('string'))
 }
 
-/** Read a PPTist PPTX, File, Blob, Response, JSON text, bytes, or an already parsed object. */
+/** Read an XSlide PPTX (including legacy files), File, Blob, Response, JSON text, bytes, or an already parsed object. */
 export const readPlayerDocument = async (input: unknown): Promise<PlayerDocument> => {
   const bytes = await binaryDocumentSource(input)
   if (bytes) return readBinaryPlayerDocument(bytes)

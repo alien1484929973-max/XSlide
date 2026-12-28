@@ -1,5 +1,5 @@
 import type { Element, TextInset as PptxTextInset } from 'pptxtojson'
-import type { PptxSourceElementMetadata, SlideTransition } from '@pptist/presentation-core'
+import type { PptxSourceElementMetadata, SlideTransition } from '@xslide/presentation-core'
 import type { PPTElement, TextInset, TurningMode } from '@/types/slides'
 
 // Insets belong to the text box, so font auto-fit must not scale them.

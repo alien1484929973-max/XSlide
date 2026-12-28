@@ -44,7 +44,7 @@ export interface MainState {
   showSymbolPanel: boolean
   showMarkupPanel: boolean
   showImageLibPanel: boolean
-  showAIPPTDialog: boolean | 'running'
+  showAIPPTDialog: boolean
   showAIWorkspace: boolean
 }
 
@@ -273,7 +273,7 @@ export const useMainStore = defineStore('main', {
       this.showImageLibPanel = show
     },
 
-    setAIPPTDialogState(show: boolean | 'running') {
+    setAIPPTDialogState(show: boolean) {
       this.showAIPPTDialog = show
     },
 

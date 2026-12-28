@@ -5,7 +5,7 @@ import {
   getPresentationBrokenLineDirection,
   getPresentationLinePath,
   getPresentationLineRenderPath,
-} from '@pptist/presentation-core'
+} from '@xslide/presentation-core'
 
 interface RotatedElementData {
   left: number

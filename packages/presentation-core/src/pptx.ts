@@ -1,5 +1,5 @@
 import JSZip from 'jszip'
-import { PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH } from './pptxPackage'
+import { findEmbeddedPresentationDocument } from './pptxPackage'
 import type {
   AnimationDirection,
   AnimationTimeline,
@@ -487,7 +487,7 @@ export const parsePptxImportMetadata = async (
   xmlRuntime: PptxXmlRuntime = browserXmlRuntime(),
 ): Promise<PptxImportMetadata> => {
   const zip = await JSZip.loadAsync(file)
-  const hasEmbeddedSource = Boolean(zip.file(PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH))
+  const hasEmbeddedSource = Boolean(findEmbeddedPresentationDocument(zip))
   const slideFiles = await orderedSlideFiles(zip, xmlRuntime).catch(() => null)
   // Allow recovery of an embedded source even if the Office part is damaged.
   if (!slideFiles) return { slides: [], hasEmbeddedSource, incomplete: true }

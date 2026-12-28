@@ -1,8 +1,8 @@
 <template>
   <div class="cloud-login">
     <div class="login-card">
-      <img class="logo" src="/logo.png" alt="PPTist" />
-      <h1>云文稿</h1>
+      <img class="logo" src="/xslide.svg" alt="" />
+      <h1>XSlide 云文稿</h1>
       <p>登录后管理和保存你的演示文稿</p>
 
       <form @submit.prevent="submit()">
@@ -31,7 +31,7 @@ import { useDocumentsStore } from '@/store'
 const documentsStore = useDocumentsStore()
 const { error } = storeToRefs(documentsStore)
 
-const username = ref('alien')
+const username = ref('')
 const password = ref('')
 const submitting = ref(false)
 

@@ -1,6 +1,6 @@
 import type { Ref } from 'vue'
 import { storeToRefs } from 'pinia'
-import { presentationTableRowHeight } from '@pptist/presentation-core'
+import { presentationTableRowHeight } from '@xslide/presentation-core'
 import { useMainStore, useSlidesStore } from '@/store'
 import type { PPTElement, PPTImageElement, PPTLineElement, PPTShapeElement } from '@/types/slides'
 import { OperateResizeHandlers, type AlignmentLineProps, type MultiSelectRange } from '@/types/edit'

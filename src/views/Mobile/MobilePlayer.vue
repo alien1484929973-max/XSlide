@@ -31,7 +31,7 @@ import { onMounted, ref, shallowRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useSlidesStore } from '@/store'
 import type { Mode } from '@/types/mobile'
-import type { PlayerState, PresentationPlayer } from 'pptist-presentation-player'
+import type { PlayerState, PresentationPlayer } from 'xslide-presentation-player'
 
 import MobileThumbnails from './MobileThumbnails.vue'
 import PresentationPlayerCanvas from '../Screen/PresentationPlayerCanvas.vue'

@@ -11,21 +11,22 @@ import {
 } from './media.mjs'
 import { downloadExportImage } from './export-image.mjs'
 import { verifyPassword } from './password.mjs'
+import { envValue } from './env.mjs'
 
-const host = process.env.PPTIST_CLOUD_HOST || '127.0.0.1'
-const port = Number(process.env.PPTIST_CLOUD_PORT || 3175)
-const allowedOrigin = process.env.PPTIST_ALLOWED_ORIGIN || ''
-const adminUsername = process.env.PPTIST_ADMIN_USERNAME || 'alien'
-const adminPasswordHash = process.env.PPTIST_ADMIN_PASSWORD_HASH || ''
-const sessionDays = Number(process.env.PPTIST_SESSION_DAYS || 7)
-const maxBodyBytes = Number(process.env.PPTIST_MAX_BODY_BYTES || 50 * 1024 * 1024)
+const host = envValue('CLOUD_HOST') || '127.0.0.1'
+const port = Number(envValue('CLOUD_PORT') || 3175)
+const allowedOrigin = envValue('ALLOWED_ORIGIN') || ''
+const adminUsername = envValue('ADMIN_USERNAME') || 'alien'
+const adminPasswordHash = envValue('ADMIN_PASSWORD_HASH') || ''
+const sessionDays = Number(envValue('SESSION_DAYS') || 7)
+const maxBodyBytes = Number(envValue('MAX_BODY_BYTES') || 50 * 1024 * 1024)
 const pool = createDatabasePool()
 
 await ensureSchema(pool)
 const existingAdmin = await pool.query('SELECT id FROM users WHERE username = $1', [adminUsername])
 if (!existingAdmin.rowCount) {
   if (!adminPasswordHash.startsWith('scrypt$')) {
-    throw new Error('PPTIST_ADMIN_PASSWORD_HASH is required to initialize the first user')
+    throw new Error('XSLIDE_ADMIN_PASSWORD_HASH is required to initialize the first user')
   }
   await pool.query(
     'INSERT INTO users (username, password_hash, created_at) VALUES ($1, $2, NOW())',
@@ -369,18 +370,18 @@ const handleRequest = async (req, res) => {
 const server = createServer((req, res) => {
   handleRequest(req, res).catch(error => {
     if (error?.status) return sendJson(res, error.status, { error: error.message })
-    console.error(`[pptist-cloud] ${req.method} ${req.url}`, error)
+    console.error(`[xslide-cloud] ${req.method} ${req.url}`, error)
     if (!res.headersSent) sendJson(res, 500, { error: 'internal_error' })
     else res.end()
   })
 })
 
 server.listen(port, host, () => {
-  console.log(`[pptist-cloud] listening on http://${host}:${port} with PostgreSQL`)
+  console.log(`[xslide-cloud] listening on http://${host}:${port} with PostgreSQL`)
 })
 
 const shutdown = signal => {
-  console.log(`[pptist-cloud] received ${signal}, shutting down`)
+  console.log(`[xslide-cloud] received ${signal}, shutting down`)
   server.close(async () => {
     await pool.end()
     process.exit(0)

@@ -1,3 +1,5 @@
+import { setPlayerData } from './dom'
+
 export type TextMorphMode = 'byWord' | 'byChar'
 
 export interface TextMorphTokenMatch {
@@ -210,7 +212,7 @@ const createGlyph = (
   style: TextStyleSnapshot,
 ) => {
   const glyph = overlay.ownerDocument.createElement('span')
-  glyph.dataset.pptistMorphGlyph = 'true'
+  setPlayerData(glyph, 'morph-glyph', 'true')
   glyph.setAttribute('aria-hidden', 'true')
   glyph.textContent = token
   Object.assign(glyph.style, {
@@ -232,7 +234,7 @@ const createGlyph = (
 
 const createOverlay = (layer: HTMLElement, targetRoot: HTMLElement) => {
   const overlay = layer.ownerDocument.createElement('div')
-  overlay.dataset.pptistTextMorphOverlay = 'true'
+  setPlayerData(overlay, 'text-morph-overlay', 'true')
   overlay.setAttribute('aria-hidden', 'true')
   Object.assign(overlay.style, {
     position: 'absolute',
@@ -424,7 +426,7 @@ const prepareOpticalFlowCanvas = (
     ]
   })
   const canvas = overlay.ownerDocument.createElement('canvas')
-  canvas.dataset.pptistMorphFlowCanvas = 'true'
+  setPlayerData(canvas, 'morph-flow-canvas', 'true')
   canvas.setAttribute('aria-hidden', 'true')
   canvas.width = width
   canvas.height = height
@@ -436,7 +438,7 @@ const prepareOpticalFlowCanvas = (
     height: `${logicalHeight}px`,
     pointerEvents: 'none',
   })
-  overlay.dataset.pptistTextMorphMode = 'optical-flow'
+  setPlayerData(overlay, 'text-morph-mode', 'optical-flow')
   overlay.appendChild(canvas)
   const context = canvas.getContext('2d', { willReadFrequently: true })
   if (!context) {
@@ -573,8 +575,8 @@ export const prepareTextMorph = (
   const view = document.defaultView
   if (!view || /HappyDOM|jsdom/i.test(view.navigator.userAgent)) return undefined
   if (Math.abs(rootRotation(fromRoot)) > .01 || Math.abs(rootRotation(toRoot)) > .01) return undefined
-  const fromText = fromRoot.querySelector<HTMLElement>('.pptist-player-text,.pptist-player-shape-text')
-  const toText = toRoot.querySelector<HTMLElement>('.pptist-player-text,.pptist-player-shape-text')
+  const fromText = fromRoot.querySelector<HTMLElement>('.xslide-player-text,.xslide-player-shape-text,.pptist-player-text,.pptist-player-shape-text')
+  const toText = toRoot.querySelector<HTMLElement>('.xslide-player-text,.xslide-player-shape-text,.pptist-player-text,.pptist-player-shape-text')
   if (!fromText || !toText) return undefined
 
   const source = collectTextSegments(fromText, mode, view)
@@ -604,8 +606,8 @@ export const prepareTextMorph = (
       timing,
     )
     : undefined
-  fromText.classList.add('pptist-morph-text-hidden')
-  toText.classList.add('pptist-morph-text-hidden')
+  fromText.classList.add('xslide-morph-text-hidden', 'pptist-morph-text-hidden')
+  toText.classList.add('xslide-morph-text-hidden', 'pptist-morph-text-hidden')
   if (opticalFlow) {
     animations.push({
       node: opticalFlow.canvas,
@@ -620,8 +622,8 @@ export const prepareTextMorph = (
         if (cleaned) return
         cleaned = true
         opticalFlow.cancel()
-        fromText.classList.remove('pptist-morph-text-hidden')
-        toText.classList.remove('pptist-morph-text-hidden')
+        fromText.classList.remove('xslide-morph-text-hidden', 'pptist-morph-text-hidden')
+        toText.classList.remove('xslide-morph-text-hidden', 'pptist-morph-text-hidden')
         overlay.remove()
       },
     }
@@ -704,8 +706,8 @@ export const prepareTextMorph = (
     cleanup: () => {
       if (cleaned) return
       cleaned = true
-      fromText.classList.remove('pptist-morph-text-hidden')
-      toText.classList.remove('pptist-morph-text-hidden')
+      fromText.classList.remove('xslide-morph-text-hidden', 'pptist-morph-text-hidden')
+      toText.classList.remove('xslide-morph-text-hidden', 'pptist-morph-text-hidden')
       overlay.remove()
     },
   }

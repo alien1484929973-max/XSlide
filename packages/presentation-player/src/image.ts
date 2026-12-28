@@ -1,4 +1,4 @@
-/** CSS clip paths used by the PPTist document schema and both renderers. */
+/** CSS clip paths used by the XSlide document schema and both renderers. */
 export const PRESENTATION_IMAGE_CLIP_PATHS: Readonly<Record<string, string>> = {
   rect: '',
   snip1Rect: 'polygon(0% 0%, 80% 0%, 100% 20%, 100% 100%, 0 100%)',

@@ -91,7 +91,7 @@
 import { computed, ref, useTemplateRef } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useSlidesStore } from '@/store'
-import { analyzePptxExportCompatibility } from '@pptist/presentation-core'
+import { analyzePptxExportCompatibility } from '@xslide/presentation-core'
 import useExport from '@/hooks/useExport'
 
 import ThumbnailSlide from '@/views/components/ThumbnailSlide/index.vue'

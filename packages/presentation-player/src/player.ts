@@ -17,7 +17,7 @@ import {
   type DomAnimationTargets,
   type SlideEntryAnimationPlan,
   type TimelineAnimation,
-} from '@pptist/presentation-core'
+} from '@xslide/presentation-core'
 import {
   applySlideBackground,
   elementRange,
@@ -37,60 +37,60 @@ import type {
   PresentationPlayer,
 } from './types'
 import { resolvePlayerWheelIntent } from './interaction'
+import { INTERACTIVE_SELECTOR, playerClass, setPlayerData } from './dom'
 import { createWidgetStateStore, WidgetPlaybackChannel } from './widgetRuntime'
 
-const PLAYER_STYLE_ID = 'pptist-presentation-player-styles'
-const INTERACTIVE_SELECTOR = 'a,button,input,select,textarea,[contenteditable="true"],video,audio,.pptist-player-link,[data-pptist-no-advance],[data-pptist-interactive]'
+const PLAYER_STYLE_ID = 'xslide-presentation-player-styles'
 const PLAYER_CSS = `
-.pptist-player-host{position:relative;overflow:hidden;isolation:isolate;background:#111;outline:none}
-.pptist-player-viewport{position:absolute;inset:0;overflow:hidden;display:flex;align-items:center;justify-content:center}
-.pptist-player-canvas{position:relative;flex:none;overflow:hidden;transform-origin:center center;isolation:isolate;background:#fff}
-.pptist-player-slide{position:absolute;inset:0;overflow:hidden;isolation:isolate;transform-origin:center center}
-.pptist-player-background{position:absolute;inset:0;z-index:-1;background-position:center}
-.pptist-player-element{position:absolute;box-sizing:border-box;transform-origin:center center}
-.pptist-player-element>*{box-sizing:border-box}
-.pptist-player-widget,.pptist-player-widget-viewport{width:100%;height:100%}
-.pptist-player-widget{position:relative;overflow:hidden}
-.pptist-player-widget-viewport{position:relative;overflow:hidden;touch-action:pan-x pan-y}
-.pptist-player-widget-viewport[data-pptist-scrollbar="hidden"]{scrollbar-width:none;-ms-overflow-style:none}
-.pptist-player-widget-viewport[data-pptist-scrollbar="hidden"]::-webkit-scrollbar{display:none;width:0;height:0}
-.pptist-player-widget-internal,.pptist-player-widget-document{overflow:auto}
-.pptist-player-widget-viewport[data-pptist-overscroll="contain"]{overscroll-behavior:contain}
-.pptist-player-widget-viewport[data-pptist-overscroll="handoff"]{overscroll-behavior:auto}
-.pptist-player-widget-content{position:relative;box-sizing:border-box}
-.pptist-player-group{position:absolute;transform-origin:center center;pointer-events:none}
-.pptist-player-group-content{position:absolute;pointer-events:none}
-.pptist-player-group .pptist-player-element{pointer-events:auto}
-.pptist-player-text,.pptist-player-shape-text{word-break:normal;overflow-wrap:break-word}
-.pptist-player-text,.pptist-player-shape-text{outline:0;font-size:16px;white-space:normal}
-.pptist-morph-text-hidden,.pptist-morph-text-hidden *{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;text-decoration-color:transparent!important}
-.pptist-player-text p,.pptist-player-shape-text p{margin:var(--pptist-paragraph-space,5px) 0 0}
-.pptist-player-text p:first-child,.pptist-player-shape-text p:first-child{margin-top:0}
-.pptist-player-text ul,.pptist-player-text ol,.pptist-player-text li,.pptist-player-shape-text ul,.pptist-player-shape-text ol,.pptist-player-shape-text li{margin:var(--pptist-paragraph-space,5px) 0 0}
-.pptist-player-text ul,.pptist-player-shape-text ul{list-style-type:disc;padding-inline-start:1.25em}
-.pptist-player-text ol,.pptist-player-shape-text ol{list-style-type:decimal;padding-inline-start:1.25em}
-.pptist-player-text code,.pptist-player-shape-text code{background:#f1f1f1;padding:2px 6px;margin:0 1px;border-radius:4px;font-family:SFMono-Regular,Consolas,'Liberation Mono',Menlo,monospace}
-.pptist-player-text sup,.pptist-player-shape-text sup{vertical-align:super;font-size:smaller}
-.pptist-player-text sub,.pptist-player-shape-text sub{vertical-align:sub;font-size:smaller}
-.pptist-player-text blockquote,.pptist-player-shape-text blockquote{overflow:hidden;padding:0 1.2em;margin:.6em 0;font-style:italic;border-left:4px solid #e0e0e0}
-.pptist-player-text [data-indent='1'],.pptist-player-shape-text [data-indent='1']{padding-left:1em}
-.pptist-player-text [data-indent='2'],.pptist-player-shape-text [data-indent='2']{padding-left:2em}
-.pptist-player-text [data-indent='3'],.pptist-player-shape-text [data-indent='3']{padding-left:3em}
-.pptist-player-text [data-indent='4'],.pptist-player-shape-text [data-indent='4']{padding-left:4em}
-.pptist-player-text [data-indent='5'],.pptist-player-shape-text [data-indent='5']{padding-left:5em}
-.pptist-player-text [data-indent='6'],.pptist-player-shape-text [data-indent='6']{padding-left:6em}
-.pptist-player-text [data-indent='7'],.pptist-player-shape-text [data-indent='7']{padding-left:7em}
-.pptist-player-text [data-indent='8'],.pptist-player-shape-text [data-indent='8']{padding-left:8em}
-.pptist-player-link{cursor:pointer}
-.pptist-player-unsupported{width:100%;height:100%;min-width:90px;min-height:36px;display:flex;align-items:center;justify-content:center;border:1px dashed #d66;background:#fff4f4;color:#a33;font:12px sans-serif}
-.pptist-player-table{table-layout:fixed;border-spacing:0;word-wrap:break-word}
-.pptist-player-table td{box-sizing:border-box;padding:0;white-space:normal;line-height:1.5;vertical-align:middle;background-clip:padding-box}
-.pptist-player-table .pptist-player-cell-text{box-sizing:border-box;display:flex;flex-direction:column;align-items:stretch;padding:5px;line-height:1.5;white-space:pre-wrap}
-.pptist-player-audio{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
-.pptist-player-audio button{display:flex;align-items:center;justify-content:center;width:100%;height:100%;padding:0;border:0;background:transparent;cursor:pointer}
-.pptist-player-audio svg{width:100%;height:100%}
-.pptist-player-audio audio{display:none;position:absolute;left:0;top:100%;width:280px;max-width:none}
-.pptist-player-audio:hover audio,.pptist-player-audio:focus-within audio{display:block}
+.xslide-player-host{position:relative;overflow:hidden;isolation:isolate;background:#111;outline:none}
+.xslide-player-viewport{position:absolute;inset:0;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.xslide-player-canvas{position:relative;flex:none;overflow:hidden;transform-origin:center center;isolation:isolate;background:#fff}
+.xslide-player-slide{position:absolute;inset:0;overflow:hidden;isolation:isolate;transform-origin:center center}
+.xslide-player-background{position:absolute;inset:0;z-index:-1;background-position:center}
+.xslide-player-element{position:absolute;box-sizing:border-box;transform-origin:center center}
+.xslide-player-element>*{box-sizing:border-box}
+.xslide-player-widget,.xslide-player-widget-viewport{width:100%;height:100%}
+.xslide-player-widget{position:relative;overflow:hidden}
+.xslide-player-widget-viewport{position:relative;overflow:hidden;touch-action:pan-x pan-y}
+.xslide-player-widget-viewport[data-xslide-scrollbar="hidden"]{scrollbar-width:none;-ms-overflow-style:none}
+.xslide-player-widget-viewport[data-xslide-scrollbar="hidden"]::-webkit-scrollbar{display:none;width:0;height:0}
+.xslide-player-widget-internal,.xslide-player-widget-document{overflow:auto}
+.xslide-player-widget-viewport[data-xslide-overscroll="contain"]{overscroll-behavior:contain}
+.xslide-player-widget-viewport[data-xslide-overscroll="handoff"]{overscroll-behavior:auto}
+.xslide-player-widget-content{position:relative;box-sizing:border-box}
+.xslide-player-group{position:absolute;transform-origin:center center;pointer-events:none}
+.xslide-player-group-content{position:absolute;pointer-events:none}
+.xslide-player-group .xslide-player-element{pointer-events:auto}
+.xslide-player-text,.xslide-player-shape-text{word-break:normal;overflow-wrap:break-word}
+.xslide-player-text,.xslide-player-shape-text{outline:0;font-size:16px;white-space:normal}
+.xslide-morph-text-hidden,.xslide-morph-text-hidden *{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;text-decoration-color:transparent!important}
+.xslide-player-text p,.xslide-player-shape-text p{margin:var(--xslide-paragraph-space,var(--pptist-paragraph-space,5px)) 0 0}
+.xslide-player-text p:first-child,.xslide-player-shape-text p:first-child{margin-top:0}
+.xslide-player-text ul,.xslide-player-text ol,.xslide-player-text li,.xslide-player-shape-text ul,.xslide-player-shape-text ol,.xslide-player-shape-text li{margin:var(--xslide-paragraph-space,var(--pptist-paragraph-space,5px)) 0 0}
+.xslide-player-text ul,.xslide-player-shape-text ul{list-style-type:disc;padding-inline-start:1.25em}
+.xslide-player-text ol,.xslide-player-shape-text ol{list-style-type:decimal;padding-inline-start:1.25em}
+.xslide-player-text code,.xslide-player-shape-text code{background:#f1f1f1;padding:2px 6px;margin:0 1px;border-radius:4px;font-family:SFMono-Regular,Consolas,'Liberation Mono',Menlo,monospace}
+.xslide-player-text sup,.xslide-player-shape-text sup{vertical-align:super;font-size:smaller}
+.xslide-player-text sub,.xslide-player-shape-text sub{vertical-align:sub;font-size:smaller}
+.xslide-player-text blockquote,.xslide-player-shape-text blockquote{overflow:hidden;padding:0 1.2em;margin:.6em 0;font-style:italic;border-left:4px solid #e0e0e0}
+.xslide-player-text [data-indent='1'],.xslide-player-shape-text [data-indent='1']{padding-left:1em}
+.xslide-player-text [data-indent='2'],.xslide-player-shape-text [data-indent='2']{padding-left:2em}
+.xslide-player-text [data-indent='3'],.xslide-player-shape-text [data-indent='3']{padding-left:3em}
+.xslide-player-text [data-indent='4'],.xslide-player-shape-text [data-indent='4']{padding-left:4em}
+.xslide-player-text [data-indent='5'],.xslide-player-shape-text [data-indent='5']{padding-left:5em}
+.xslide-player-text [data-indent='6'],.xslide-player-shape-text [data-indent='6']{padding-left:6em}
+.xslide-player-text [data-indent='7'],.xslide-player-shape-text [data-indent='7']{padding-left:7em}
+.xslide-player-text [data-indent='8'],.xslide-player-shape-text [data-indent='8']{padding-left:8em}
+.xslide-player-link{cursor:pointer}
+.xslide-player-unsupported{width:100%;height:100%;min-width:90px;min-height:36px;display:flex;align-items:center;justify-content:center;border:1px dashed #d66;background:#fff4f4;color:#a33;font:12px sans-serif}
+.xslide-player-table{table-layout:fixed;border-spacing:0;word-wrap:break-word}
+.xslide-player-table td{box-sizing:border-box;padding:0;white-space:normal;line-height:1.5;vertical-align:middle;background-clip:padding-box}
+.xslide-player-table .xslide-player-cell-text{box-sizing:border-box;display:flex;flex-direction:column;align-items:stretch;padding:5px;line-height:1.5;white-space:pre-wrap}
+.xslide-player-audio{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.xslide-player-audio button{display:flex;align-items:center;justify-content:center;width:100%;height:100%;padding:0;border:0;background:transparent;cursor:pointer}
+.xslide-player-audio svg{width:100%;height:100%}
+.xslide-player-audio audio{display:none;position:absolute;left:0;top:100%;width:280px;max-width:none}
+.xslide-player-audio:hover audio,.xslide-player-audio:focus-within audio{display:block}
 `
 
 const ensureStyles = (ownerDocument: Document) => {
@@ -112,7 +112,7 @@ const hasScopedTarget = (animation: TimelineAnimation) => !!(
   animation.target.paragraphIndex !== undefined
 )
 
-const MORPH_TEXT_SELECTOR = '.pptist-player-text,.pptist-player-shape-text'
+const MORPH_TEXT_SELECTOR = '.xslide-player-text,.xslide-player-shape-text'
 const SVG_PATH_NUMBER = /-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi
 
 const normalizedText = (node: Element | null) => node?.textContent?.replace(/\s+/g, ' ').trim() || ''
@@ -210,7 +210,7 @@ export class DomPresentationPlayer implements PresentationPlayer {
   private activeLayer?: HTMLElement
   private activeWidgetChannel?: WidgetPlaybackChannel
   private widgetStateStore = createWidgetStateStore()
-  private readonly addedHostClass: boolean
+  private readonly addedHostClasses: string[]
   private readonly originalTabIndex: string | null
   private readonly resizeObserver?: ResizeObserver
   private presentation: PlayerDocument = { width: 1, height: 1, slides: [] }
@@ -229,16 +229,17 @@ export class DomPresentationPlayer implements PresentationPlayer {
     this.options = options
     this.ownerDocument = host.ownerDocument
     ensureStyles(this.ownerDocument)
-    this.addedHostClass = !host.classList.contains('pptist-player-host')
-    host.classList.add('pptist-player-host')
-    if (options.className) host.classList.add(options.className)
+    const classes = playerClass('host').split(' ')
+    if (options.className) classes.push(...options.className.split(/\s+/).filter(Boolean))
+    this.addedHostClasses = classes.filter(name => !host.classList.contains(name))
+    host.classList.add(...this.addedHostClasses)
     this.originalTabIndex = host.getAttribute('tabindex')
     if (this.originalTabIndex === null) host.tabIndex = 0
 
     this.viewport = this.ownerDocument.createElement('div')
-    this.viewport.className = 'pptist-player-viewport'
+    this.viewport.className = playerClass('viewport')
     this.canvas = this.ownerDocument.createElement('div')
-    this.canvas.className = 'pptist-player-canvas'
+    this.canvas.className = playerClass('canvas')
     this.viewport.appendChild(this.canvas)
     host.appendChild(this.viewport)
 
@@ -368,8 +369,7 @@ export class DomPresentationPlayer implements PresentationPlayer {
     this.ownerDocument.removeEventListener('keydown', this.handleKeyDown)
     if (this.wheelResetTimer !== undefined) this.ownerDocument.defaultView?.clearTimeout(this.wheelResetTimer)
     this.viewport.remove()
-    if (this.addedHostClass) this.host.classList.remove('pptist-player-host')
-    if (this.options.className) this.host.classList.remove(this.options.className)
+    this.host.classList.remove(...this.addedHostClasses)
     if (this.originalTabIndex === null) this.host.removeAttribute('tabindex')
     else this.host.setAttribute('tabindex', this.originalTabIndex)
   }
@@ -462,10 +462,10 @@ export class DomPresentationPlayer implements PresentationPlayer {
     const widgetRuntime = { channel: widgetChannel, stateStore: this.widgetStateStore }
 
     const layer = this.ownerDocument.createElement('div')
-    layer.className = 'pptist-player-slide'
-    layer.dataset.pptistSlideId = slide.id
+    layer.className = playerClass('slide')
+    setPlayerData(layer, 'slide-id', slide.id)
     const background = this.ownerDocument.createElement('div')
-    background.className = 'pptist-player-background'
+    background.className = playerClass('background')
     applySlideBackground(
       background,
       slide.background,
@@ -509,15 +509,15 @@ export class DomPresentationPlayer implements PresentationPlayer {
       const members = groups.get(element.groupId) || []
       const range = elementRange(members)
       const group = this.ownerDocument.createElement('div')
-      group.className = 'pptist-player-group'
-      group.dataset.pptistGroupId = element.groupId
+      group.className = playerClass('group')
+      setPlayerData(group, 'group-id', element.groupId)
       group.style.left = `${range.minX}px`
       group.style.top = `${range.minY}px`
       group.style.width = `${Math.max(0.01, range.maxX - range.minX)}px`
       group.style.height = `${Math.max(0.01, range.maxY - range.minY)}px`
       group.style.zIndex = String(Math.min(...members.map(member => slide.elements.indexOf(member))) + 1)
       const content = this.ownerDocument.createElement('div')
-      content.className = 'pptist-player-group-content'
+      content.className = playerClass('group-content')
       content.style.left = `${-range.minX}px`
       content.style.top = `${-range.minY}px`
       content.style.width = `${this.presentation.width}px`
@@ -788,8 +788,8 @@ export class DomPresentationPlayer implements PresentationPlayer {
   }
 
   private elementInLayer(layer: HTMLElement, id: string) {
-    return Array.from(layer.querySelectorAll<HTMLElement>('[data-pptist-element-id]'))
-      .find(element => element.dataset.pptistElementId === id)
+    return Array.from(layer.querySelectorAll<HTMLElement>('[data-xslide-element-id]'))
+      .find(element => element.dataset.xslideElementId === id)
   }
 
   private runMorphTransition(
@@ -810,7 +810,7 @@ export class DomPresentationPlayer implements PresentationPlayer {
       createPresentationMorphCandidates(toSlide.elements),
       toSlide.transition?.morph,
     )
-    const nextBackground = nextLayer.querySelector<HTMLElement>('.pptist-player-background')
+    const nextBackground = nextLayer.querySelector<HTMLElement>('.xslide-player-background')
     if (nextBackground) start(nextBackground, [{ opacity: 0 }, { opacity: 1 }])
 
     const startTextStyleMorph = (previous: HTMLElement, next: HTMLElement) => {

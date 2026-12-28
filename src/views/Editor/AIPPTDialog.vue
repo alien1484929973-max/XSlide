@@ -2,7 +2,7 @@
   <div class="aippt-dialog">
     <div class="header">
       <span class="title">AIPPT</span>
-      <span class="subtite" v-if="step === 'template'">从下方挑选合适的模板生成PPT，或<span class="local" v-tooltip="'上传.pptist格式模板文件'" @click="uploadLocalTemplate()">使用本地模板生成</span></span>
+      <span class="subtite" v-if="step === 'template'">从下方挑选合适的模板生成PPT，或<span class="local" v-tooltip="'选择 XSlide 或旧版模板文件'" @click="uploadLocalTemplate()">使用本地模板生成</span></span>
       <span class="subtite" v-else-if="step === 'outline'">确认下方内容大纲（点击编辑内容，右键添加/删除大纲项），开始选择模板</span>
       <span class="subtite" v-else>在下方输入您的PPT主题，并适当补充信息，如行业、岗位、学科、用途等</span>
     </div>
@@ -119,17 +119,19 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, onMounted, useTemplateRef } from 'vue'
+import { ref, onMounted, onBeforeUnmount, useTemplateRef } from 'vue'
 import { storeToRefs } from 'pinia'
-import { jsonrepair } from 'jsonrepair'
+import { parseTemplateSlides, readTemplateStream } from '@/utils/aiTemplateStream'
 import api from '@/services'
 import useAIPPT from '@/hooks/useAIPPT'
 import useSlideHandler from '@/hooks/useSlideHandler'
-import type { AIPPTSlide } from '@/types/AIPPT'
+import useHistorySnapshot from '@/hooks/useHistorySnapshot'
+import useAddSlidesOrElements from '@/hooks/useAddSlidesOrElements'
 import type { Slide, SlideTheme } from '@/types/slides'
 import message from '@/utils/message'
-import { decrypt } from '@/utils/crypto'
-import { useMainStore, useSlidesStore } from '@/store'
+import { readXSlideFile } from '@/utils/xslideFile'
+import { migratePresentation, serializePresentation } from '@/utils/presentation'
+import { useMainStore, useSlidesStore, useDocumentsStore } from '@/store'
 import Input from '@/components/Input.vue'
 import Button from '@/components/Button.vue'
 import Select from '@/components/Select.vue'
@@ -141,8 +143,15 @@ const mainStore = useMainStore()
 const slidesStore = useSlidesStore()
 const { templates } = storeToRefs(slidesStore)
 
-const { resetSlides, isEmptySlide } = useSlideHandler()
-const { AIPPT, presetImgPool, getMdContent } = useAIPPT()
+const { isEmptySlide } = useSlideHandler()
+const { addSlidesFromData } = useAddSlidesOrElements()
+const { addHistorySnapshot, flushHistorySnapshots } = useHistorySnapshot()
+const { buildTemplateSlides, getMdContent } = useAIPPT()
+const documentsStore = useDocumentsStore()
+let closed = false
+onBeforeUnmount(() => {
+  closed = true
+})
 
 const language = ref('中文')
 const style = ref('通用')
@@ -152,7 +161,7 @@ const outline = ref('')
 const selectedTemplate = ref('template_1')
 const loading = ref(false)
 const outlineCreating = ref(false)
-const overwrite = ref(true)
+const overwrite = ref(false)
 const step = ref<'setup' | 'outline' | 'template'>('setup')
 const model = ref('qwen:qwen3.7-flash')
 const outlineRef = useTemplateRef<HTMLElement>('outlineRef')
@@ -173,156 +182,114 @@ const recommends = ref([
 
 onMounted(() => {
   setTimeout(() => {
-    inputRef.value!.focus()
+    inputRef.value?.focus()
   }, 500)
 })
 
 const setKeyword = (value: string) => {
   keyword.value = value
-  inputRef.value!.focus()
+  inputRef.value?.focus()
 }
 
 const createOutline = async () => {
-  if (!keyword.value) return message.error('请先输入PPT主题')
-
+  if (loading.value || outlineCreating.value) return
+  if (!keyword.value.trim()) return message.error('请先输入 PPT 主题')
   loading.value = true
   outlineCreating.value = true
-
-  const [provider, _model] = model.value.split(':')
-  
-  const stream = await api.AIPPT_Outline({
-    content: keyword.value,
-    language: language.value,
-    provider,
-    model: _model,
-  })
-  if (typeof stream === 'object' && stream.state === -1) {
-    loading.value = false
-    return message.error('该模型API的并发数过高，请更换其他模型重试')
-  }
-
-  loading.value = false
-  step.value = 'outline'
-
-  const reader: ReadableStreamDefaultReader = stream.body.getReader()
-  const decoder = new TextDecoder('utf-8')
-  
-  const readStream = () => {
-    reader.read().then(({ done, value }) => {
-      if (done) {
-        outline.value = getMdContent(outline.value)
-        outline.value = outline.value.replace(/<!--[\s\S]*?-->/g, '')
-        outlineCreating.value = false
-        return
-      }
-  
-      const chunk = decoder.decode(value, { stream: true })
-      outline.value += chunk
-
-      if (outlineRef.value) {
-        outlineRef.value.scrollTop = outlineRef.value.scrollHeight + 20
-      }
-
-      readStream()
+  const [provider, selectedModel] = model.value.split(':')
+  try {
+    const stream = await api.AIPPT_Outline({
+      content: keyword.value,
+      language: language.value,
+      provider,
+      model: selectedModel,
     })
+    if (closed) return
+    loading.value = false
+    step.value = 'outline'
+    const text = await readTemplateStream(stream, value => {
+      outline.value = value
+      if (outlineRef.value) outlineRef.value.scrollTop = outlineRef.value.scrollHeight + 20
+    })
+    outline.value = getMdContent(text).replace(/<!--[\s\S]*?-->/g, '').trim()
+    if (!outline.value) throw new Error('empty outline')
   }
-  readStream()
+  catch {
+    step.value = 'setup'
+    if (!closed) message.error('未生成大纲，请检查模板服务后重试')
+  }
+  finally {
+    loading.value = false
+    outlineCreating.value = false
+  }
 }
 
 const createPPT = async (template?: { slides: Slide[], theme: SlideTheme }) => {
+  if (closed || loading.value) return
   loading.value = true
-  mainStore.setAIPPTDialogState('running')
-  message.loading('演示文稿生成中，请稍等 ...', { duration: 0 })
-
-  if (overwrite.value) resetSlides()
-
-  const [provider, _model] = model.value.split(':')
-
-  const stream = await api.AIPPT({
-    content: outline.value,
-    language: language.value,
-    style: style.value,
-    provider,
-    model: _model,
-  })
-  if (typeof stream === 'object' && stream.state === -1) {
-    loading.value = false
-    message.closeAll()
-    mainStore.setAIPPTDialogState(true)
-    return message.error('该模型不可用，请更换其他模型重试')
-  }
-
-  if (img.value === 'test') {
-    const imgs = await api.getMockData('imgs')
-    presetImgPool(imgs)
-  }
-
-  let templateData = template
-  if (!templateData) templateData = await api.getMockData(selectedTemplate.value)
-  const templateSlides: Slide[] = templateData!.slides
-  const templateTheme: SlideTheme = templateData!.theme
-
-  const reader: ReadableStreamDefaultReader = stream.body.getReader()
-  const decoder = new TextDecoder('utf-8')
-  
-  const readStream = () => {
-    reader.read().then(({ done, value }) => {
-      if (done) {
-        loading.value = false
-        message.closeAll()
-        mainStore.setAIPPTDialogState(false)
-        slidesStore.setTheme(templateTheme)
-        return
-      }
-  
-      const chunk = decoder.decode(value, { stream: true })
-      const lines = chunk.split(/\n+/)
-
-      for (const line of lines) {
-        if (line) processChunk(line)
-      }
-
-      readStream()
+  const [provider, selectedModel] = model.value.split(':')
+  const documentId = documentsStore.activeDocumentId
+  const original = JSON.stringify(serializePresentation())
+  try {
+    const stream = await api.AIPPT({
+      content: outline.value,
+      language: language.value,
+      style: style.value,
+      provider,
+      model: selectedModel,
     })
-  }
+    const items = parseTemplateSlides(await readTemplateStream(stream))
+    if (closed) return
+    const data = template || await api.getMockData(selectedTemplate.value)
+    const images = img.value === 'test' ? await api.getMockData('imgs') : []
+    const generated = buildTemplateSlides(data.slides, items, images)
+    if (!generated.length) throw new Error('empty presentation')
 
-  const processChunk = (chunk: string) => {
-    try {
-      const text = chunk.replace('```jsonl', '').replace('```json', '').replace('```', '').trim()
-      if (text) {
-        const slide: AIPPTSlide = JSON.parse(jsonrepair(text))
-        AIPPT(templateSlides, [slide])
-      }
+    // Do not replace a live draft until every response and template has been parsed.
+    await flushHistorySnapshots()
+    if (closed) return
+    if (documentsStore.activeDocumentId !== documentId || JSON.stringify(serializePresentation()) !== original) {
+      message.warning('原稿已发生变化，未应用生成结果')
+      return
     }
-    catch (err) {
-      // eslint-disable-next-line
-      console.error(err)
+    if (overwrite.value || isEmptySlide.value) {
+      slidesStore.updateSlideIndex(0)
+      mainStore.setActiveElementIdList([])
+      mainStore.updateSelectedSlidesIndex([])
+      slidesStore.setSlides(generated, data.theme)
+      addHistorySnapshot()
     }
+    else {
+      slidesStore.updateSlideIndex(slidesStore.slides.length - 1)
+      addSlidesFromData(generated)
+    }
+    mainStore.setAIPPTDialogState(false)
+    mainStore.setEditorareaFocus(true)
   }
-  readStream()
+  catch {
+    if (!closed) message.error('未生成课件，请检查模板及服务后重试')
+  }
+  finally {
+    loading.value = false
+  }
 }
 
 const uploadLocalTemplate = () => {
   const input = document.createElement('input')
   input.type = 'file'
-  input.accept = '.pptist'
-  input.click()
-  input.addEventListener('change', e => {
-    const file = (e.target as HTMLInputElement).files?.[0]
-    if (file) {
-      const reader = new FileReader()
-      reader.addEventListener('load', () => {
-        try {
-          const { slides, theme } = JSON.parse(decrypt(reader.result as string))
-          createPPT({ slides, theme })
-        }
-        catch {
-          message.error('上传的模板文件数据异常，请重新上传或使用预置模板')
-        }
-      })
-      reader.readAsText(file)
+  input.accept = '.xslide,.pptist'
+  input.addEventListener('change', async () => {
+    const file = input.files?.[0]
+    if (!file) return
+    try {
+      const { slides, theme } = migratePresentation(await readXSlideFile(file))
+      await createPPT({ slides, theme })
+    }
+    catch {
+      message.error('无法使用该模板生成课件，请检查模板和服务设置')
     }
   })
+  input.click()
 }
 </script>
 

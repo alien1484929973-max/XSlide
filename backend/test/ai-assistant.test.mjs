@@ -24,6 +24,8 @@ test('AI adapter keeps credentials server-side and accepts only structured draft
   assert.equal(request.init.headers.Authorization, 'Bearer private-key')
   const task = JSON.parse(request.init.body)
   assert.equal(task.response_format.type, 'json_object')
+  assert.match(task.messages[0].content, /native XSlide presentations/)
+  assert.match(task.messages[0].content, /schemaVersion 6/)
   assert.ok(!JSON.stringify(task.messages).includes('private-key'))
   await assert.rejects(() => requestAiDraft({ settings, task: { action: 'create', instruction: 'New', context: {} }, fetchImpl: () => Promise.resolve(response({ choices: [{ message: { content: '{"action":"edit","summary":"wrong","operations":[]}' } }] })) }), /ai_invalid_response/)
 })
@@ -61,7 +63,7 @@ test('AI cancellation forwards an independent request signal', async () => {
 })
 
 test('local AI settings never expose the key and generation uses the configured model', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'pptist-ai-http-'))
+  const directory = await mkdtemp(join(tmpdir(), 'xslide-ai-http-'))
   const frontendDirectory = join(directory, 'frontend')
   await mkdir(frontendDirectory)
   await mkdir(join(directory, 'data'), { recursive: true })
@@ -88,7 +90,7 @@ test('local AI settings never expose the key and generation uses the configured 
 })
 
 test('disconnecting the browser cancels the upstream model request', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'pptist-ai-cancel-'))
+  const directory = await mkdtemp(join(tmpdir(), 'xslide-ai-cancel-'))
   const frontendDirectory = join(directory, 'frontend')
   await mkdir(frontendDirectory)
   await writeFile(join(frontendDirectory, 'index.html'), '<html></html>')

@@ -31,7 +31,7 @@ coverage
 
 *.tsbuildinfo
 
-# PPTist Cloud runtime data and secrets
+# XSlide Cloud runtime data and secrets
 /backend/data/
 /backend/uploads/
 /backend/*.env

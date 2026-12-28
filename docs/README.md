@@ -1,6 +1,6 @@
-# PPTist 工程文档导航
+# XSlide 工程文档导航
 
-本目录保存当前 Fork 的工程文档。第一次参与开发时，请先阅读
+本目录保存 XSlide 的开发和维护说明。第一次参与开发时，请先阅读
 [开发指南](./development-guide.md)；AI 工具还应先读取仓库根目录的
 [`AGENTS.md`](../AGENTS.md)。
 
@@ -8,7 +8,8 @@
 
 | 读者或任务 | 文档 |
 | --- | --- |
-| XSlide 独立工程、上游更新与性能实测 | [上游合并与验收](./upstream-integration.md) |
+| 日常维护与旧文件迁移 | [XSlide 使用与迁移](./xslide.md) |
+| 上游更新与性能实测 | [上游合并与验收](./upstream-integration.md) |
 | 新开发者上手 | [开发指南](./development-guide.md) |
 | AI 阅读和修改仓库 | [`AGENTS.md`](../AGENTS.md) → [开发指南](./development-guide.md) |
 | 播放器架构或边界调整 | [播放器架构](./presentation-player-architecture.md) |
@@ -19,14 +20,14 @@
 | AI 创作工作区、模型配置和验证范围 | [AI 创作工作区](./ai-workspace.md) |
 | 本地部署、AI 命令行编辑和图片优化 | [本地编辑器与智能体控制](./local-agent-editor.md) |
 | 生产部署 | [`DEPLOYMENT.md`](../DEPLOYMENT.md) 和 [`backend/README.md`](../backend/README.md) |
-| PPTist 页面/元素 JSON | [`doc/AI_PPT_SCHEMA.md`](../doc/AI_PPT_SCHEMA.md) |
+| XSlide 页面/元素 JSON | [`doc/AI_PPT_SCHEMA.md`](../doc/AI_PPT_SCHEMA.md) |
 | 扩展新元素 | [`doc/CustomElement.md`](../doc/CustomElement.md) |
 | 画布原理 | [`doc/Canvas.md`](../doc/Canvas.md) |
 | AIPPT 模板 | [`doc/AIPPT.md`](../doc/AIPPT.md) |
 
 ## 文档分区
 
-- `docs/`：当前 Fork 的架构、播放器、开发、交付文档。
+- `docs/`：当前工程的架构、播放器、开发、交付文档。
 - `doc/`：上游 PPTist 的专题说明和兼容入口。旧链接较多，暂不移动；其中涉及
   当前工程状态的内容必须以本目录和实际代码为准。
 - `README_zh.md` / `README.md`：项目定位和功能入口，不承担详细架构说明。
