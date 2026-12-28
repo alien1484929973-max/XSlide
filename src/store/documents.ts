@@ -104,6 +104,7 @@ export const useDocumentsStore = defineStore('documents', {
       await cloudApi.logout().catch(() => undefined)
       this.$reset()
       this.authStatus = 'unauthenticated'
+      useSlidesStore().originalPptx = null
       useSlidesStore().setSlides([])
       return true
     },
@@ -182,6 +183,7 @@ export const useDocumentsStore = defineStore('documents', {
       const mainStore = useMainStore()
       try {
         applyPresentation(document.content)
+        useSlidesStore().originalPptx = null
         mainStore.setActiveElementIdList([])
         mainStore.updateSelectedSlidesIndex([])
         await useSnapshotStore().resetSnapshotDatabase()
@@ -301,6 +303,9 @@ export const useDocumentsStore = defineStore('documents', {
             this.error = error instanceof MediaUploadError
               ? `${mediaUploadErrorMessage(error)}，文稿尚未保存`
               : '保存失败，修改仍保留在当前页面'
+            if (error instanceof CloudApiError && ['invalid_image', 'media_too_large', 'unsupported_media_type'].includes(error.code)) {
+              this.error = mediaUploadErrorMessage(new MediaUploadError(error.status, error.code)) + '，文稿尚未保存'
+            }
             if (error instanceof CloudApiError && error.status === 401) this.authStatus = 'unauthenticated'
           }
           return false

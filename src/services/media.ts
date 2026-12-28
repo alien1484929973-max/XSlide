@@ -1,6 +1,7 @@
 import type { MediaAsset, MediaKind, MediaUploadProgress } from '@/types/media'
 import type { PresentationContent } from '@/types/cloud'
-import type { PPTElement } from '@/types/slides'
+import type { PPTElement, Slide } from '@/types/slides'
+import { isLocalEditor } from '@/configs/storage'
 
 let pendingUploads = 0
 
@@ -24,6 +25,39 @@ interface UploadMediaOptions {
   onProgress?: (progress: MediaUploadProgress) => void
 }
 
+// Check before replacing an open presentation. Count UTF-8 and base64 bytes,
+// leaving room in the 50 MiB request for the theme, title and save envelope.
+export const assertLocalPresentationSize = (slides: Slide[]) => {
+  if (!isLocalEditor()) return
+  const remaining = 50 * 1024 * 1024 - 64 * 1024
+  let bytes = 2
+  for (const slide of slides) {
+    bytes += new Blob([JSON.stringify(slide)]).size + 1
+    if (bytes > remaining) throw new MediaUploadError(413, 'local_document_too_large')
+  }
+}
+
+const inlineLocalImage = (file: Blob, filename: string, receipt: Record<string, unknown>, signal?: AbortSignal) => {
+  const { mimeType, extension, size } = receipt
+  return new Promise<MediaAsset>((resolve, reject) => {
+    if (typeof mimeType !== 'string' || !/^image\/(png|jpeg|webp)$/.test(mimeType) ||
+        typeof extension !== 'string' || size !== file.size) {
+      reject(new MediaUploadError(415, 'invalid_image'))
+      return
+    }
+    const reader = new FileReader()
+    const abort = () => reader.abort()
+    reader.onloadend = () => signal?.removeEventListener('abort', abort)
+    reader.onerror = () => reject(new MediaUploadError(415, 'invalid_image'))
+    reader.onabort = () => reject(new MediaUploadError(0, 'upload_aborted'))
+    reader.onload = () => resolve({
+      publicUrl: String(reader.result), path: '', originalName: filename, mimeType, extension, size,
+    })
+    signal?.addEventListener('abort', abort, { once: true })
+    reader.readAsDataURL(file.slice(0, file.size, mimeType))
+  })
+}
+
 export const uploadMedia = (
   documentId: string,
   file: Blob,
@@ -31,6 +65,8 @@ export const uploadMedia = (
 ): Promise<MediaAsset> => {
   const filename = options.filename || (file instanceof File ? file.name : 'media')
   const query = new URLSearchParams({ kind: options.kind, filename })
+  const localImage = options.kind === 'image' && isLocalEditor()
+  if (localImage) query.set('localImage', '1')
 
   pendingUploads++
   return new Promise((resolve, reject) => {
@@ -69,6 +105,13 @@ export const uploadMedia = (
         finish(() => resolve(data.asset as MediaAsset))
         return
       }
+      if (localImage && xhr.status === 201 && data.success === true && data.localImage) {
+        inlineLocalImage(file, filename, data.localImage as Record<string, unknown>, options.signal).then(
+          asset => finish(() => resolve(asset)),
+          error => finish(() => reject(error)),
+        )
+        return
+      }
       finish(() => reject(new MediaUploadError(xhr.status, String(data.error || 'media_upload_failed'))))
     })
     xhr.addEventListener('error', () => finish(() => reject(new MediaUploadError(0, 'network_error'))))
@@ -90,6 +133,7 @@ export const mediaUploadErrorMessage = (error: unknown) => {
   if (error.code === 'unsupported_media_type') return '暂不支持该媒体格式'
   if (error.code === 'invalid_image') return '图片无法解码或分辨率过大，请重新选择图片'
   if (error.code === 'media_too_large') return '媒体文件超过允许的大小'
+  if (error.code === 'local_document_too_large') return '本机文稿超过 50 MiB 保存限制，请压缩图片、拆分课件或绑定媒体中心后重新导入'
   if (error.code === 'upload_aborted') return '媒体上传已取消'
   if (error.code === 'transient_media_unreadable') return '文稿中的临时媒体已经失效，请重新选择文件或重新导入PPTX'
   if (error.code === 'not_found') return '当前文稿不存在，无法建立媒体目录'
@@ -132,6 +176,9 @@ export const materializePresentationMedia = async (
     apply: (publicUrl: string) => void,
   ) => {
     if (!isTransientMediaUrl(source)) return
+    // A local raster is part of the document, even when Media is bound later.
+    // The file service checks newly introduced images when saving.
+    if (kind === 'image' && isLocalEditor() && /^data:image\/(png|jpeg|webp);base64,/.test(source)) return
     tasks.push(async () => {
       const key = `${kind}:${source}`
       let pending = cached.get(key)
@@ -182,5 +229,6 @@ export const materializePresentationMedia = async (
     }
   }
   await Promise.all(Array.from({ length: Math.min(2, tasks.length) }, worker))
+  assertLocalPresentationSize(content.slides)
   return tasks.length
 }

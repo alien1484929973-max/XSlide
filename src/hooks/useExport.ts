@@ -43,12 +43,13 @@ export default () => {
 
   const defaultFontSize = 16
 
+  // The importer converts native points to CSS pixels at 96 dpi.
   const ratioPx2Inch = computed(() => {
-    return 96 * (viewportSize.value / 960)
+    const imported = slidesStore.originalPptx?.baseline.width === viewportSize.value ||
+      slidesStore.slides.some(slide => slide.elements.some(el => el.source?.provider === 'pptx'))
+    return imported && viewportSize.value >= 96 && viewportSize.value <= 5376 ? 96 : viewportSize.value / 10
   })
-  const ratioPx2Pt = computed(() => {
-    return 96 / 72 * (viewportSize.value / 960)
-  })
+  const ratioPx2Pt = computed(() => ratioPx2Inch.value / 72)
 
   const exporting = ref(false)
 
@@ -56,17 +57,13 @@ export default () => {
     pptx.author = 'XSlide'
     pptx.company = 'XSlide'
     pptx.title = title.value
-    if (viewportRatio.value === 0.625) pptx.layout = 'LAYOUT_16x10'
-    else if (viewportRatio.value === 0.75) pptx.layout = 'LAYOUT_4x3'
-    else {
-      const layoutName = 'XSLIDE_CUSTOM_LAYOUT'
-      pptx.defineLayout({
-        name: layoutName,
-        width: viewportSize.value / ratioPx2Inch.value,
-        height: viewportSize.value * viewportRatio.value / ratioPx2Inch.value,
-      })
-      pptx.layout = layoutName
-    }
+    const layoutName = 'XSLIDE_CUSTOM_LAYOUT'
+    pptx.defineLayout({
+      name: layoutName,
+      width: viewportSize.value / ratioPx2Inch.value,
+      height: viewportSize.value * viewportRatio.value / ratioPx2Inch.value,
+    })
+    pptx.layout = layoutName
   }
 
   const exportImage = async (domRef: HTMLElement, format: string, quality: number, ignoreWebfont = true) => {
@@ -749,7 +746,13 @@ export default () => {
               if (linkOption) options.hyperlink = linkOption
             }
 
-            pptxSlide.addShape('custGeom' as pptxgen.ShapeType, options)
+            // Keep common shapes as editable Office presets when their
+            // unmodified path exactly matches the normalized outline.
+            const [w, h] = el.viewBox
+            const rectangle = el.path === `M 0 0 L ${w} 0 L ${w} ${h} L 0 ${h} Z`
+            const diamond = el.path === `M ${w / 2} 0 L 0 ${h / 2} L ${w / 2} ${h} L ${w} ${h / 2} Z`
+            const preset = rectangle ? 'rect' : diamond ? 'diamond' : 'custGeom'
+            pptxSlide.addShape(preset as pptxgen.ShapeType, options)
           }
           if (el.text) {
             const textProps = formatHTML(el.text.content)
@@ -825,7 +828,13 @@ export default () => {
             if (linkOption) options.hyperlink = linkOption
           }
 
-          pptxSlide.addShape('custGeom' as pptxgen.ShapeType, options)
+          const straight = !el.broken && !el.broken2 && !el.curve && !el.cubic &&
+            Math.min(el.start[0], el.end[0]) === 0 && Math.min(el.start[1], el.end[1]) === 0
+          if (straight) {
+            options.flipH = el.start[0] > el.end[0]
+            options.flipV = el.start[1] > el.end[1]
+          }
+          pptxSlide.addShape((straight ? 'line' : 'custGeom') as pptxgen.ShapeType, options)
         }
 
         else if (el.type === 'chart') {

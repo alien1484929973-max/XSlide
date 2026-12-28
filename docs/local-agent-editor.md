@@ -2,7 +2,7 @@
 
 本地模式把文稿保存在本机文件中，通过回环 HTTP 服务连接正在打开的编辑器。
 智能体读取原生 JSON、提交一批可撤销的修改，再取得 PNG 预览继续调整。
-图片上传沿用远端 Media，默认地址为 `https://media.kjxs.site`。
+本机未绑定媒体中心时，普通图片可以随课件保存。已绑定的远端 Media 默认地址为 `https://media.kjxs.site`。
 
 ## 启动和保存位置
 
@@ -130,7 +130,11 @@ ID 会重新生成。
 
 ## 上传与预览
 
-先在“我的文稿 → 媒体中心”绑定 Media API Key，也可使用本机私有密钥文件：
+本机编辑器未配置 Media 时，导入 PPTX 或插入静态 PNG、JPEG、WebP 可直接保存。编辑器将图片交给本机服务校验格式、像素和解码结果，再把原始图片嵌入文稿。背景和形状填充图片也适用。已嵌入的图片再次保存时不会自动上传到远端，分享原稿也会分享图片原始数据。
+
+单图默认上限 25 MiB 和 4000 万像素，支持用 `XSLIDE_MEDIA_MAX_IMAGE_BYTES` 调低单图字节上限。整份保存请求最多 50 MiB，Base64 编码会将图片体积增加约三分之一，重复使用的图片也计入文稿容量。超限时可压缩图片、拆分课件或先绑定媒体中心再导入。音视频、SVG 和其他图片格式仍需媒体服务。
+
+使用远端上传或 CLI 时，在“我的文稿 → 媒体中心”绑定 Media API Key，也可使用本机私有密钥文件。
 
 ```bash
 npm run xslide -- media-config --key-file <private-key-file>
@@ -141,8 +145,8 @@ npm run xslide -- upload --file picture.png
 `XSLIDE_MEDIA_API_KEY`；这些环境变量仅在没有本机凭据文件时作为初始值。
 Media 的 API 和公开地址分别由 `XSLIDE_MEDIA_API_BASE`、`XSLIDE_MEDIA_PUBLIC_BASE` 指定。
 
-上传结果的 `asset.publicUrl` 写入图片 `src`、背景图片或 poster；新增资源不接受 `blob:`、
-`data:`。图片和 poster 在后端读取真实字节并统一优化，浏览器导入和 CLI 使用同一路径：
+远端上传结果的 `asset.publicUrl` 写入图片 `src`、背景图片或 poster。智能体新增资源不接受 `blob:`、
+`data:`。远端上传前，后端按图片和 poster 的真实字节统一优化，浏览器和 CLI 使用同一路径。
 
 - PNG、JPEG、AVIF 和静态 GIF 转 WebP，透明度保留，并按方向信息旋正；
 - 最长边默认 2560 像素，WebP 质量 84，不放大小图；

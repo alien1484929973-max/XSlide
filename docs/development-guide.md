@@ -235,7 +235,7 @@ XSlide 继续保存 `media.kjxs.site` 公开链接。2026-11-06 已完成真实 
 变换的目标解除绑定。删除目标后保留端点位置。`src/utils/presentation.ts` 加载文稿时会
 清理无效绑定并解析有效连接；Pinia action 和画布预览分别更新持久状态与拖动过程。
 播放器使用保存的线条几何，不在播放中重新计算绑定。PowerPoint 标准对象只接收静态线条
-几何；本项目导出的 PPTX 内嵌完整 XSlide 文稿，可供网页播放器读取。
+几何；本项目导出的标准版 PPTX 内嵌完整 XSlide 文稿，可供网页播放器读取。
 
 ## 6. 编辑器开发约定
 
@@ -353,11 +353,13 @@ Morph 配置属于目标页的 `Slide.transition.morph`，表示“从上一页�
 当前正式放映路径在 `packages/presentation-player`。仓库里若存在未被组件引用的旧 Vue 播放
 helper，不应被当作行为规范或单独修补。
 
-## 8. PPTX 导入
+## 8. PPTX 导入与导出
+
+[WPS 往返实测](./pptx-fidelity.md) 列出保留原版、标准版和纯图版的适用范围。完整打开普通 PPTX 并确认页序和来源一致后，编辑器在 `originalPptx` 中暂存原文件、文稿快照与精确匹配的对象 ID，切换文稿时释放。原文件不进入历史、文稿序列化或云端保存。`src/utils/pptxOriginal.ts` 比较编辑前后的语义，排除自动测量造成的高度差异。`packages/presentation-core/src/pptxOriginal.ts` 核对源包、页序、对象类型和 ID，`pptxTextEdit.ts` 核对原文和格式分段。未修改时直接交付原文件，回写失败不输出部分改动，用户可自行选择标准版。
 
 标准版导出的 PPTX 如带有互动原稿，编辑器允许选择恢复原稿或读取外部编辑的版面。两条路径独立，选择原稿不会合并 WPS 后改的文字。纯图版只包含页面图片，保留隐藏状态。组合动画展开时，同批后续成员使用与上一动画同时触发，避免增加点击次数。
 
-普通 PPTX 版面导入合并两条信息流。
+普通 PPTX 版面导入合并两条信息流。`pptxTheme.ts` 补充单母版的简体中文主题字体和表格主题色。
 
 - `pptxtojson` 解析可见元素、布局和大部分样式；
 - `packages/presentation-core/src/pptx.ts` 直接读取 OOXML，保留转场、时间节点、Shape ID、
@@ -372,7 +374,7 @@ PPTX 箭头 preset 的 `adj1` / `adj2` 必须结合形状宽高换算为编辑�
 导入还原不等于导出回写。涉及 PPTX 的问题必须分别标注“导入、编辑器渲染、播放器渲染、
 PPTX 导出”中的哪一层。
 
-标准 PPTX 导出先由 PptxGenJS 创建静态对象，并使用 `xslide:<elementId>` 对象名建立稳定映射；随后 `src/utils/pptxExport.ts` 用 JSZip 写入可兼容的 `p:transition` 和 `p:timing`。`resolvePptxExportTimeline()` 统一选择正式 `animationTimeline` 或将旧 `animations` 转换为正式时间线，并把组合动画展开到成员对象。OOXML 时间树必须保持 Office 的 `tmRoot -> mainSeq -> click group -> effect` 层级，不能退回平铺 `cTn`；触发映射为 `clickEffect`、`withEffect`、`afterEffect`，飞入方向同时写入 `presetSubtype` 和实际坐标行为。导出前必须通过 `analyzePptxExportCompatibility()` 呈现 exact/approximate/flattened/unsupported，不能静默丢弃动画。网页组件在 PowerPoint 中使用 poster 或占位图静态化，同时完整网页播放文稿写入 PPTX 包内的 `xslide/presentation.json`；包级 Content Type 和 Relationship 由 core 生成，NPM 播放器通过 `readPlayerDocument()` 提取，不能另造旁路 sidecar 文件。
+标准 PPTX 导出先由 PptxGenJS 创建静态对象，并使用 `xslide:<elementId>` 对象名建立稳定映射；随后 `src/utils/pptxExport.ts` 用 JSZip 写入可兼容的 `p:transition` 和 `p:timing`。`resolvePptxExportTimeline()` 统一选择正式 `animationTimeline` 或将旧 `animations` 转换为正式时间线。可合并的图形与文字还原成一个原生对象，符合条件且图层连续的简单组合写成 `p:grpSp`，保留组合动画目标。无法还原的组合才把动画展开到成员对象。OOXML 时间树必须保持 Office 的 `tmRoot -> mainSeq -> click group -> effect` 层级，不能退回平铺 `cTn`；触发映射为 `clickEffect`、`withEffect`、`afterEffect`，飞入方向同时写入 `presetSubtype` 和实际坐标行为。导出前必须通过 `analyzePptxExportCompatibility()` 呈现 exact/approximate/flattened/unsupported，不能静默丢弃动画。网页组件在 PowerPoint 中使用 poster 或占位图静态化，同时完整网页播放文稿写入 PPTX 包内的 `xslide/presentation.json`；包级 Content Type 和 Relationship 由 core 生成，NPM 播放器通过 `readPlayerDocument()` 提取，不能另造旁路 sidecar 文件。
 
 编辑器未显式设置转场时沿用播放器默认的纵向 push；`no/fade/slideX/slideY` 分别导出为 PowerPoint 的 cut/fade/横向 push/纵向 push。浏览器专有的 3D、旋转和缩放转场导出为最接近的标准效果。元素的 appear/fade/wipe/fly/zoom、运动路径、旋转和缩放写入原生行为；float/bounce/pulse 等标记为近似。导入时方向优先读取 effect filter，其次读取 Office `presetSubtype`，以保证再次导出时不丢失飞入方向。
 
@@ -419,6 +421,8 @@ npm run test:player
 - 媒体 API Key 使用 AES-256-GCM 加密后存储；
 - 文件上传经 `/api/cloud/documents/{id}/media` 代理到外部媒体服务；音视频保持流式，图片和 poster
   在受限缓冲中优化为 WebP，具体格式例外和参数见[本地控制指南](./local-agent-editor.md#上传与预览)。
+
+本机编辑器未绑定媒体中心时，经 `backend/local-images.mjs` 校验的 PNG、JPEG、WebP 可以按原始字节嵌入文稿。保存时再次验证新增图片。文稿保存请求限 50 MiB，前端为主题、标题等预留 64 KiB 后按页计算 UTF-8 大小。跨重启验证见[本机控制指南](./local-agent-editor.md)。
 
 浏览器中的 Blob URL 不能持久交付。保存前，`src/services/media.ts` 会物化待上传媒体并把
 文稿中的临时资源替换为长期 URL。不要把数据库 URL、密码哈希、Session、媒体 API Key、

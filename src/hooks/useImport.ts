@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { markRaw, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import type { parse as parsePptx, Shape, BaseElement, Border, Chart, ChartItem, Element, ScatterSeries, Table } from 'pptxtojson'
 import { nanoid } from 'nanoid'
@@ -11,7 +11,7 @@ import {
   type SlideTransition,
 } from '@xslide/presentation-core'
 import { SVGPathData } from 'svg-pathdata'
-import { useSlidesStore } from '@/store'
+import { useDocumentsStore, useSlidesStore } from '@/store'
 import { readXSlideFile } from '@/utils/xslideFile'
 import { isFloatEqual } from '@/utils/common'
 import { type ShapePoolItem, SHAPE_LIST, SHAPE_PATH_FORMULAS } from '@/configs/shapes'
@@ -21,18 +21,20 @@ import useHistorySnapshot from './useHistorySnapshot'
 import useMediaUpload from './useMediaUpload'
 import message from '@/utils/message'
 import modal from '@/utils/modal'
-import { mediaUploadErrorMessage } from '@/services/media'
-import { migratePresentation } from '@/utils/presentation'
+import { assertLocalPresentationSize, mediaUploadErrorMessage } from '@/services/media'
+import { migratePresentation, serializePresentation } from '@/utils/presentation'
 import type { MediaKind } from '@/types/media'
 import { toPoints } from '@/utils/svgPathParser'
 import { loadGoogleFonts } from '@/utils/font'
 import {
   applyImportedIdentity,
+  applyPptxChineseFont,
   assignPptxElementSources,
   fitPptxPage,
   importPptxTextInset,
   pptxArrowKeypointValues,
   pptxMathFallback,
+  pptxTableColor,
   scalePptxTableFonts,
   transitionTurningMode,
   type SourceAwareElement,
@@ -317,7 +319,7 @@ const normalizeIndentValue = (indent: string, ratio: number) => {
 const convertTextContent = (html: string, ratio: number) => {
   if (!html) return ''
   const processedHtml = html.replace(/font-size:\s*([\d.]+)pt/g, (match, p1) => {
-    return `font-size: ${Math.floor(parseFloat(p1) * ratio)}px`
+    return `font-size: ${+(parseFloat(p1) * ratio).toFixed(4)}px`
   }).replace(/&nbsp;/g, ' ').replace(/style="([^"]*)"/g, (match, styleStr: string) => {
     let newStyle = styleStr
     const gradientMatch = styleStr.match(/background:\s*(linear-gradient\([^)]+\))/)
@@ -420,7 +422,8 @@ const getParagraphMetrics = (html: string, ratio: number) => {
     const paragraphHtml = html.substring(tagStartIndex, tagEndIndex)
     const maxFontSize = getMaxFontSize(paragraphHtml, 18)
 
-    let lineHeightValue = 1
+    // Match the parser's singleLineSpacingFactor when <a:lnSpc> is absent.
+    let lineHeightValue = 1.15
     if (lineHeight) {
       if (lineHeight.indexOf('pt') !== -1) {
         lineHeightValue = parseFloat(lineHeight.replace('pt', '')) / maxFontSize
@@ -459,7 +462,7 @@ const getParagraphMetrics = (html: string, ratio: number) => {
     paragraphIndex++
   }
 
-  let lineHeight = 1
+  let lineHeight = 1.15
   if (lineHeights.length) {
     lineHeight = +(lineHeights.reduce((sum, height) => sum + height, 0) / paragraphCount).toFixed(2)
   }
@@ -496,20 +499,16 @@ const getImportedCellLineHeight = (container: HTMLElement) => {
 
 const getImportedTablePadding = (cells: Table['data'][number], ratio: number) => {
   const padding: TextInset = [0, 0, 0, 0]
-  let hasMargin = false
-  const toPx = (value?: number) => {
-    if (value === undefined || !Number.isFinite(value) || value < 0) return 5
-    hasMargin = true
-    return value * ratio
-  }
+  const toPx = (value: number | undefined, fallback: number) =>
+    (value === undefined || !Number.isFinite(value) || value < 0 ? fallback : value) * ratio
   for (const cell of cells) {
     const { t, r, b, l } = cell.margins || {}
-    padding[0] += toPx(t)
-    padding[1] += toPx(r)
-    padding[2] += toPx(b)
-    padding[3] += toPx(l)
+    padding[0] += toPx(t, 3.6)
+    padding[1] += toPx(r, 7.2)
+    padding[2] += toPx(b, 3.6)
+    padding[3] += toPx(l, 7.2)
   }
-  if (!hasMargin) return undefined
+  if (!cells.length) return undefined
   return padding.map(value => +(value / cells.length).toFixed(3)) as TextInset
 }
 
@@ -662,11 +661,19 @@ export default () => {
     const { title, slides, theme: importedTheme, width, height } = migratePresentation(presentation)
     const mode = await chooseImportMode(width, height, cover)
     if (mode === 'cancel') return
+    try {
+      assertLocalPresentationSize(mode === 'replace' ? slides : [...slidesStore.slides, ...slides])
+    }
+    catch (error) {
+      message.error(mediaUploadErrorMessage(error))
+      return
+    }
     const resources = analyzePresentationResources(presentation)
     if (mode === 'replace') {
       const aspectRatio = getAspectRatio(width, height)
       slidesStore.updateSlideIndex(0)
       slidesStore.setSlides(slides, importedTheme || {})
+      slidesStore.originalPptx = null
       if (title) slidesStore.setTitle(title)
       if (aspectRatio !== viewportRatio.value) slidesStore.setViewportRatio(aspectRatio)
       if (width && width !== viewportSize.value) slidesStore.setViewportSize(width)
@@ -1017,6 +1024,20 @@ export default () => {
         }
       }
 
+      let separate = false
+      const documents = useDocumentsStore()
+      if (!cover && !isEmptySlide.value) {
+        const choice = await modal.choose(
+          '单独打开会将 PPTX 保存为新文稿，保留当前文稿。追加到当前文稿会按画布大小缩放，导出时需使用标准版或纯图版。',
+          { title: '如何打开这份课件？', okText: '单独打开', alternativeText: '追加到当前文稿' },
+        )
+        if (choice === 'cancel') return
+        separate = choice === 'confirm'
+        if (separate && (!await documents.saveNow() || !documents.canLeaveCurrentDocument())) {
+          message.error(documents.error || '请先保存当前文稿')
+          return
+        }
+      }
       const { parse } = await import('pptxtojson')
       const json = await parse(arrayBuffer, {
         imageMode: 'blob',
@@ -1035,13 +1056,14 @@ export default () => {
       }
       await materializePptxMedia(json)
       if (json.usedFonts?.length) loadGoogleFonts(json.usedFonts)
-      const replacing = cover || isEmptySlide.value
+      const replacing = separate || cover || isEmptySlide.value
       const fit = replacing ? null : fitPptxPage(width, height, viewportSize.value, viewportSize.value * viewportRatio.value)
       const ratio = fit?.ratio ?? (fixedViewport ? viewportSize.value / width : 96 / 72)
       const aspectRatio = getAspectRatio(width, height)
       const themeColors = json.themeColors?.length ? json.themeColors : theme.value.themeColors
       const shapeList: ShapePoolItem[] = SHAPE_LIST.flatMap(group => group.children)
       const metadataAligned = metadata.slides.length === json.slides.length
+      const exactIds = new Set<string>()
 
       const slides: Slide[] = []
       let mathFallbackCount = 0
@@ -1100,7 +1122,7 @@ export default () => {
           background,
           remark: item.note || '',
           transition,
-          turningMode: transitionTurningMode(transition),
+          turningMode: transitionTurningMode(transition) || 'no',
         }
         const pptxGroupIdMap = new Map<string, string>()
 
@@ -1109,6 +1131,13 @@ export default () => {
 
           for (const el of sortedElements) {
             const firstAddedElementIndex = slide.elements.length
+            const source = (el as SourceAwareElement).pptxSource
+            if (source?.typography?.hans && (el.type === 'text' || el.type === 'shape') && el.content) {
+              const holder = document.createElement('div')
+              holder.innerHTML = el.content
+              applyPptxChineseFont(holder, source)
+              el.content = holder.innerHTML
+            }
             const customShapeLinePoints = el.type === 'shape' ? getCustomLinePoints(el) : null
             const customLinePoints = el.type === 'shape' && customShapeLinePoints && !hasImportedText(el.content) ? customShapeLinePoints : null
             let backstopSize = 1
@@ -1481,6 +1510,7 @@ export default () => {
 
                   let textDiv: HTMLDivElement | null = document.createElement('div')
                   textDiv.innerHTML = cellData.text
+                  applyPptxChineseFont(textDiv, source)
                   if (!cellData.hMerge && !cellData.vMerge && textDiv.textContent?.trim()) cellsWithText.push(cellData)
                   const p = textDiv.querySelector('p')
                   const align = p?.style.textAlign || 'left'
@@ -1509,13 +1539,13 @@ export default () => {
                       align: ['left', 'right', 'center'].includes(align) ? (align as 'left' | 'right' | 'center') : 'left',
                       fontsize,
                       fontname,
-                      lineHeight,
+                      lineHeight: lineHeight ?? 1.15,
                       color,
                       bold,
                       em,
                       underline,
                       strikethrough,
-                      backcolor: cellData.fillColor,
+                      backcolor: pptxTableColor(source, i, j, cellData.fillColor),
                     },
                   })
                   textDiv = null
@@ -1722,6 +1752,10 @@ export default () => {
             if (el.type !== 'group' && el.type !== 'diagram') {
               for (let index = firstAddedElementIndex; index < slide.elements.length; index++) {
                 applyImportedIdentity(slide.elements[index], el as SourceAwareElement)
+                const element = slide.elements[index]
+                if (el.id && el.id === element.source?.shapeId && slide.elements.length === firstAddedElementIndex + 1) {
+                  exactIds.add(element.id)
+                }
               }
             }
           }
@@ -1760,12 +1794,32 @@ export default () => {
         slides.push(slide)
       }
 
+      assertLocalPresentationSize(replacing ? slides : [...slidesStore.slides, ...slides])
       if (replacing) {
-        slidesStore.updateSlideIndex(0)
-        slidesStore.setSlides(slides, { themeColors })
-        if (!fixedViewport) slidesStore.setViewportSize(width * ratio)
-        if (aspectRatio !== viewportRatio.value) slidesStore.setViewportRatio(aspectRatio)
-        addHistorySnapshot()
+        const name = file.name.replace(/\.pptx$/i, '').trim().slice(0, 200) || '未命名演示文稿'
+        if (separate) {
+          const content = serializePresentation(slides)
+          content.title = name
+          content.theme.themeColors = themeColors
+          content.width = width * ratio
+          content.height = content.width * aspectRatio
+          if (!await documents.createDocument(name, content)) {
+            message.error(documents.error || '创建文稿失败，当前文稿未替换')
+            return
+          }
+        }
+        else {
+          slidesStore.updateSlideIndex(0)
+          slidesStore.setSlides(slides, { themeColors })
+          if (slidesStore.title === '未命名演示文稿') slidesStore.setTitle(name)
+          if (!fixedViewport) slidesStore.setViewportSize(width * ratio)
+          if (aspectRatio !== viewportRatio.value) slidesStore.setViewportRatio(aspectRatio)
+          addHistorySnapshot()
+        }
+        // Keep the original only in this editing session, outside undo, cloud saves and player data.
+        slidesStore.originalPptx = metadataAligned && !metadata.incomplete && !metadata.hasEmbeddedSource
+          ? markRaw({ file, baseline: serializePresentation(), exactIds })
+          : null
       }
       else addSlidesFromData(slides)
 

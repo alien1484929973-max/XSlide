@@ -9,6 +9,7 @@ import { createAgentBridge, AGENT_PROTOCOL_VERSION } from './agent-bridge.mjs'
 import { uploadRemoteMedia, validateMediaApiKey } from './media.mjs'
 import { downloadExportImage } from './export-image.mjs'
 import { readSizedUpload } from './image-optimizer.mjs'
+import { inspectLocalImage } from './local-images.mjs'
 import { initialAiSettings, normalizeAiSettings, requestAiDraft } from './ai-assistant.mjs'
 import { envSource, envValue } from './env.mjs'
 
@@ -198,6 +199,9 @@ export const startLocalServer = async (options = {}) => {
         const [, id, action] = match
         if (action === 'media' && method === 'PUT') {
           await documents.get(id)
+          if (!credential.apiKey && url.searchParams.get('localImage') === '1' && url.searchParams.get('kind') === 'image') {
+            return json(res, 201, { success: true, localImage: await inspectLocalImage(req) })
+          }
           if (!credential.apiKey) throw localError('media_not_configured', 409)
           const result = await uploadRemoteMedia({ req, apiKey: credential.apiKey, mediaPrefix: `xslide/local/ppt-${id.slice(0, 8)}`, requestUrl: url })
           return json(res, 201, result)

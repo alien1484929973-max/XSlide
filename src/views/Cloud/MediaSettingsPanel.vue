@@ -2,7 +2,8 @@
   <div class="media-settings">
     <div class="settings-header">
       <h2>媒体中心</h2>
-      <p>API Key将与当前登录账号绑定，并由后端加密保存。</p>
+      <p v-if="local">密钥保存在本机数据目录。未绑定时，静态 PNG、JPEG 和 WebP 图片随文稿保存。</p>
+      <p v-else>API Key 将与当前登录账号绑定，并由后端加密保存。</p>
     </div>
 
     <div class="status" :class="{ configured: settings?.configured }">
@@ -12,7 +13,7 @@
         <div v-if="settings?.configured">
           {{ settings.maskedKey }} · {{ settings.publicBaseUrl }}
         </div>
-        <div v-else>绑定后，本地媒体和PPTX内嵌媒体将自动上传并转换为公开外链。</div>
+        <div v-else>绑定后，新导入的媒体会上传并转换为公开外链。</div>
       </div>
     </div>
 
@@ -41,11 +42,14 @@
 
 <script lang="ts" setup>
 import { onMounted, ref } from 'vue'
+import { isLocalEditor } from '@/configs/storage'
 import type { MediaSettings } from '@/types/cloud'
 import { CloudApiError, cloudApi } from '@/services/cloud'
 import message from '@/utils/message'
+import modal from '@/utils/modal'
 import Button from '@/components/Button.vue'
 
+const local = isLocalEditor()
 const settings = ref<MediaSettings | null>(null)
 const apiKey = ref('')
 const loading = ref(false)
@@ -95,7 +99,9 @@ const save = async () => {
 }
 
 const remove = async () => {
-  if (loading.value || !window.confirm('解除绑定后将无法上传新媒体，已有公开外链不受影响。确定继续吗？')) return
+  if (loading.value) return
+  const description = local ? '解除后，新导入的静态图片将随文稿保存。' : '解除后将无法上传新媒体。'
+  if (!await modal.confirm(description + '已有公开外链不受影响。', { title: '解除媒体中心绑定', okText: '解除绑定' })) return
   loading.value = true
   error.value = ''
   try {

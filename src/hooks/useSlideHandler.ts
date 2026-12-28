@@ -125,10 +125,8 @@ export default () => {
   // 仅当选中的页面全部隐藏时取消隐藏，混合选择时统一隐藏。
   const toggleSlideHidden = () => {
     const hidden = !allSelectedSlidesHidden.value
-    slidesStore.$patch({
-      slides: slides.value.map((slide, index) =>
-        selectedSlidesIndex.value.has(index) && slide.hidden !== hidden ? { ...slide, hidden } : slide),
-    })
+    slidesStore.updatePages(slides.value.map((slide, index) =>
+      selectedSlidesIndex.value.has(index) && slide.hidden !== hidden ? { ...slide, hidden } : slide))
     addHistorySnapshot()
   }
 
@@ -188,10 +186,7 @@ export default () => {
     }
     remaining.splice(insertIndex, 0, ...moving)
 
-    slidesStore.$patch({
-      slides: remaining,
-      slideIndex: oldIndices.length > 1 ? remaining.findIndex(slide => slide.id === currentSlideId) : insertIndex,
-    })
+    slidesStore.updatePages(remaining, oldIndices.length > 1 ? remaining.findIndex(slide => slide.id === currentSlideId) : insertIndex)
     // 排序会改变页面索引，上一份快照需要保留排序前的索引。
     const snapshotStore = useSnapshotStore()
     snapshotStore.addSnapshot(previousSlideIndex)

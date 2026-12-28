@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import type { OriginalPptx } from '@/utils/pptxOriginal'
 import omit from 'lodash/omit.js'
 import type { Slide, SlideTheme, PPTElement, SlideTemplate } from '@/types/slides'
 import { getSlideAnimations, formatAnimations, type FormatedAnimation } from '@/utils/animation'
@@ -17,6 +18,7 @@ interface UpdateElementData {
 }
 
 export interface SlidesState {
+  originalPptx: OriginalPptx | null
   title: string
   theme: SlideTheme
   slides: Slide[]
@@ -28,6 +30,7 @@ export interface SlidesState {
 
 export const useSlidesStore = defineStore('slides', {
   state: (): SlidesState => ({
+    originalPptx: null,
     title: '未命名演示文稿', // 幻灯片标题
     theme: {
       themeColors: ['#5b9bd5', '#ed7d31', '#a5a5a5', '#ffc000', '#4472c4', '#70ad47'],
@@ -97,6 +100,11 @@ export const useSlidesStore = defineStore('slides', {
     setSlides(slides: Slide[], themeProps?: Partial<SlideTheme>) {
       this.slides = slides.map(slide => ({ ...slide, elements: resolveLineConnections(slide.elements) }))
       if (themeProps) this.setTheme(themeProps)
+    },
+
+    // Preserve object identity and notify the document store about a page-only edit.
+    updatePages(slides: Slide[], slideIndex?: number) {
+      this.$patch({ slides, slideIndex: slideIndex ?? this.slideIndex })
     },
   
     setTemplates(templates: SlideTemplate[]) {

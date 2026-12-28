@@ -20,11 +20,12 @@ npm run local:start
 | 用途 | 选择 |
 | --- | --- |
 | 下次继续备课 | 保存到“我的文稿”，或导出 XSlide 原稿。旧版 `.pptist` 可以导入 |
-| 用 WPS 或 PowerPoint 展示 | 导出标准版 PPTX，检查逐页兼容提示。复杂动画和图表可能有差异 |
+| 改已有 WPS 课件 | 单独打开 PPTX，修改后选[保留原版](./docs/pptx-fidelity.md)，在关闭文稿前导出副本 |
+| 重排版后交给 WPS 或 PowerPoint | 导出标准版 PPTX，检查逐页兼容提示。复杂动画和图表可能有差异 |
 | 只展示静态版面 | 导出纯图版 PPTX、图片，或打印为 PDF |
 | 移交给其他系统 | 导出 JSON，按[播放器使用指南](./docs/presentation-player-usage.md)验证版本和外部资源 |
 
-本机文稿默认保存在 `backend/data/local-editor/documents/`，不随 Git 同步。图片上传、图库、AI 和外部媒体可能需要联网，服务和配置见[本机模式](./docs/local-agent-editor.md)。
+本机文稿默认保存在 `backend/data/local-editor/documents/`，不随 Git 同步。未绑定媒体中心时，本机可直接保存 PNG、JPEG 和 WebP。图库、AI 和外部媒体可能需要联网，服务和配置见[本机模式](./docs/local-agent-editor.md)。
 
 ## 开发
 

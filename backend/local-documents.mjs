@@ -1,6 +1,7 @@
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
+import { validateLocalImages } from './local-images.mjs'
 
 export const localError = (code, status = 400) => Object.assign(new Error(code), { status })
 const validId = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
@@ -60,6 +61,7 @@ export const createLocalDocumentStore = async directory => {
   }
   const create = async (title, content) => {
     assertContent(content)
+    await validateLocalImages(content)
     const timestamp = new Date().toISOString()
     const document = { id: randomUUID(), title: titleOf(title), content: clone(content), revision: 1, createdAt: timestamp, updatedAt: timestamp }
     document.content.title = document.title
@@ -94,6 +96,7 @@ export const createLocalDocumentStore = async directory => {
         assertContent(content)
         const previous = await read(id)
         if (previous.revision !== revision) throw localError('version_conflict', 409)
+        await validateLocalImages(content, previous.content)
         const document = { ...previous, title: titleOf(title), content: clone(content), revision: revision + 1, updatedAt: new Date().toISOString() }
         document.content.title = document.title
         await atomicWriteJson(pathFor(id), document)

@@ -22,6 +22,22 @@ export const scalePptxTableFonts = (container: HTMLElement, ratio: number) => {
   }
 }
 
+// Office stores separate Latin and East Asian fonts. Only substitute the
+// theme's body font on Chinese runs that inherited its Latin counterpart.
+export const applyPptxChineseFont = (container: HTMLElement, source?: PptxSourceElementMetadata) => {
+  const { latin, hans } = source?.typography || {}
+  if (!hans || !latin || !/^[\p{L}\p{N} ._-]{1,64}$/u.test(hans)) return
+  for (const span of container.querySelectorAll<HTMLElement>('span[style]')) {
+    if (span.style.fontFamily.replace(/^['"]|['"]$/g, '') !== latin || !/\p{Script=Han}/u.test(span.textContent || '')) continue
+    span.style.fontFamily = hans
+  }
+}
+
+export const pptxTableColor = (source: PptxSourceElementMetadata | undefined, row: number, column: number, color?: string) => {
+  if (!color || source?.typography?.explicitFills?.has(row + '/' + column)) return color
+  return source?.typography?.tableTints?.get(color.toLowerCase()) || color
+}
+
 export const pptxMathFallback = (doc: Document, latex: string, text?: string) => {
   const template = doc.createElement('template')
   template.innerHTML = text || ''

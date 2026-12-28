@@ -39,19 +39,106 @@ export const renderPptxChartImage = (element: PPTChartElement, option: EChartsOp
   }
 }
 
-const shapeIdMap = (xml: string) => {
-  const document = new DOMParser().parseFromString(xml, 'application/xml')
-  const result = new Map<string, string>()
-  for (const node of Array.from(document.getElementsByTagName('*'))) {
-    if (node.localName !== 'cNvPr') continue
-    const name = node.getAttribute('name') || ''
+const children = (node: Element) => Array.from(node.childNodes).filter((item): item is Element => item.nodeType === 1)
+const direct = (node: Element, name: string) => children(node).find(child => child.localName === name)
+const nv = (node: Element) => node.getElementsByTagName('p:cNvPr')[0]
+
+// PptxGenJS emits custom geometry and its text as consecutive shapes.
+// Move the text body into its owner before assigning animation targets.
+const prepareNativeObjects = (xml: string, slide: Slide) => {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml')
+  const tree = doc.getElementsByTagName('p:spTree')[0]
+  const ids = new Map<string, string>()
+  const groups = new Map<string, string>()
+  if (!tree) return { xml, ids, groups }
+  let changed = false
+  let nextId = 1
+  const objects = new Map<string, Element>()
+  for (const node of children(tree)) {
+    const props = nv(node)
+    const name = props?.getAttribute('name') || ''
+    const id = props?.getAttribute('id')
+    if (!id) continue
+    nextId = Math.max(nextId, Number(id) || 0)
     if (!name.startsWith('xslide:')) continue
+    objects.set(name, node)
     const elementId = name.slice('xslide:'.length)
-    if (elementId.includes(':')) continue
-    const shapeId = node.getAttribute('id')
-    if (shapeId) result.set(elementId, shapeId)
+    if (!elementId.includes(':')) ids.set(elementId, id)
   }
-  return result
+  const members = new Map<string, string[]>()
+  for (const el of slide.elements) {
+    const shape = objects.get(xslidePptxObjectName(el.id))
+    if (el.type === 'text' && shape?.nodeName === 'p:sp') {
+      const attrs = shape.getElementsByTagName('p:cNvSpPr')[0]
+      if (attrs) {
+        attrs.setAttribute('txBox', '1')
+        changed = true
+      }
+    }
+    if (el.type === 'shape' && el.text && !el.special && !el.pattern && !el.flipH && !el.flipV && shape?.nodeName === 'p:sp') {
+      const label = objects.get('xslide:text:' + el.id)
+      const body = label && direct(label, 'txBody')
+      if (body && label && !direct(shape, 'txBody') && shape.nextSibling === label) {
+        shape.appendChild(body)
+        tree.removeChild(label)
+        changed = true
+      }
+    }
+    if (el.groupId) {
+      const group = members.get(el.groupId) || []
+      group.push(el.id)
+      members.set(el.groupId, group)
+    }
+  }
+
+  // Group only contiguous, single-object members. Identity child coordinates
+  // keep their original positions and sizes even after ungrouping in Office.
+  const separate = new Set((slide.animationTimeline?.animations.length ? slide.animationTimeline.animations : slide.animations || [])
+    .map(item => item.target?.elementId || ('elId' in item ? item.elId : undefined)))
+  const shapes = children(tree)
+  const positions = new Map(shapes.map((shape, i) => [shape, i]))
+  for (const [groupId, memberIds] of members) {
+    if (memberIds.length < 2 || memberIds.some(id => separate.has(id))) continue
+    const nodes = memberIds.map(id => objects.get(xslidePptxObjectName(id))).filter((node): node is Element => !!node)
+    if (nodes.length !== memberIds.length || nodes.some((node, i) =>
+      node.nodeName !== 'p:sp' || positions.get(node) !== positions.get(nodes[0])! + i ||
+      objects.get('xslide:text:' + memberIds[i])?.parentNode === tree || objects.has('xslide:pattern:' + memberIds[i]))) continue
+    const boxes = nodes.map(node => {
+      const transform = node.getElementsByTagName('a:xfrm')[0]
+      if (!transform || Number(transform.getAttribute('rot'))) return
+      const off = direct(transform, 'off')
+      const extent = direct(transform, 'ext')
+      if (!off || !extent) return
+      return { x: Number(off.getAttribute('x')), y: Number(off.getAttribute('y')), w: Number(extent.getAttribute('cx')), h: Number(extent.getAttribute('cy')) }
+    }).filter(box => box && box.w > 0 && box.h > 0)
+    if (boxes.length !== nodes.length) continue
+    const x = Math.min(...boxes.map(box => box!.x))
+    const y = Math.min(...boxes.map(box => box!.y))
+    const cx = Math.max(...boxes.map(box => box!.x + box!.w)) - x
+    const cy = Math.max(...boxes.map(box => box!.y + box!.h)) - y
+    if (![x, y, cx, cy].every(Number.isSafeInteger)) continue
+    const append = (parent: Element, name: string, attrs: Record<string, string | number> = {}) => {
+      const element = doc.createElementNS(doc.documentElement.lookupNamespaceURI(name[0]), name)
+      for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, String(value))
+      return parent.appendChild(element)
+    }
+    const group = doc.createElementNS(tree.namespaceURI, 'p:grpSp')
+    tree.insertBefore(group, nodes[0])
+    const props = append(group, 'p:nvGrpSpPr')
+    const id = String(++nextId)
+    append(props, 'p:cNvPr', { id, name: 'XSlide ' + groupId })
+    append(props, 'p:cNvGrpSpPr')
+    append(props, 'p:nvPr')
+    const transform = append(append(group, 'p:grpSpPr'), 'a:xfrm')
+    append(transform, 'a:off', { x, y })
+    append(transform, 'a:ext', { cx, cy })
+    append(transform, 'a:chOff', { x, y })
+    append(transform, 'a:chExt', { cx, cy })
+    for (const node of nodes) group.appendChild(node)
+    groups.set(groupId, id)
+    changed = true
+  }
+  return { xml: changed ? new XMLSerializer().serializeToString(doc) : xml, ids, groups }
 }
 
 const ensureAnimationNamespaces = (xml: string) => xml.replace(/<p:sld\b([^>]*)>/, (match, attributes: string) => {
@@ -84,9 +171,14 @@ const ensureAnimationNamespaces = (xml: string) => xml.replace(/<p:sld\b([^>]*)>
 })
 
 const injectSlideMetadata = (xml: string, slide: Slide) => {
-  const ids = shapeIdMap(xml)
-  const transition = writePptxTransition(slide.transition || editorTurningModeTransition(slide.turningMode))
-  const timing = writePptxTiming(resolvePptxExportTimeline(slide, ids), ids)
+  const prepared = prepareNativeObjects(xml, slide)
+  const { ids, groups } = prepared
+  xml = prepared.xml
+  const effect = slide.transition || (slide.turningMode || slide.animations?.length || slide.animationTimeline?.animations.length
+    ? editorTurningModeTransition(slide.turningMode) : undefined)
+  const transition = effect?.type === 'none' && effect.autoAdvanceAfter === undefined ? '' : writePptxTransition(effect)
+  const timeline = resolvePptxExportTimeline(slide, ids, groups)
+  const timing = writePptxTiming(timeline, ids, groups)
   if (!transition && !timing) return xml
 
   const withoutOldMetadata = xml
@@ -111,7 +203,8 @@ export const postProcessPptxExport = async (
   const zip = await JSZip.loadAsync(content)
   await Promise.all(presentation.slides.map(async (slide, index) => {
     if (!slide.animationTimeline?.animations.length && !slide.animations?.length &&
-        !slide.transition && (!slide.turningMode || slide.turningMode === 'no')) return
+        !slide.transition && (!slide.turningMode || slide.turningMode === 'no') &&
+        !slide.elements.some(el => el.type === 'text' || el.groupId || (el.type === 'shape' && el.text))) return
     const path = `ppt/slides/slide${index + 1}.xml`
     const file = zip.file(path)
     if (!file) return

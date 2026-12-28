@@ -25,6 +25,7 @@
       </div>
       <div class="tip">
         保存为可编辑的 .xslide 原稿。外部音视频和图片仍需保留原链接。
+        <template v-if="originalPptx">原 PPTX 不会随文稿保存。如需保留原版，请同时导出 PPTX。</template>
       </div>
     </div>
     <div class="btns">
@@ -49,7 +50,7 @@ const emit = defineEmits<{
   (event: 'close'): void
 }>()
 
-const { slides, currentSlide } = storeToRefs(useSlidesStore())
+const { slides, currentSlide, originalPptx } = storeToRefs(useSlidesStore())
 
 const { exportXSlide } = useExport()
 

@@ -28,6 +28,7 @@ npm run local:start
 | `.xslide` | UTF-8 JSON 文稿，当前 schema 6，支持继续编辑和直接播放。文件可读且包含备注，外部媒体保持引用 |
 | `.pptist` | 仅作兼容导入，模板入口也支持。旧应用不能直接打开新后缀 |
 | `.json` | 结构化交换格式，导出时检查资源可移植性 |
+| [保留原版 PPTX](./pptx-fidelity.md) | 普通 PPTX 完整打开期间可用。核对改动后写入原版副本，不添加网页原稿。关闭前导出，下次打开副本继续 |
 | 标准 PPTX | 仅写一份 `xslide/presentation.json`。读取时优先该路径，不存在时兼容 `pptist/presentation.json`。新版原稿损坏时明确报错 |
 | 纯图版 PPTX | 只含静态页面图片，无可恢复的网页原稿 |
 | 二进制 `.ppt` | 先在 WPS 或 PowerPoint 中另存为 PPTX |
@@ -44,7 +45,7 @@ npm run local:start
 | 生产构建 | `npm run build` 生成 `dist/`，不包含本机文稿、运行设置和私有环境文件 |
 | 播放器制品 | `release/xslide-presentation-player-0.3.0.tgz` 与 `SHA256SUMS.txt`。保留当前开发版本号，未发布到 npm |
 
-独立维护与离线使用的范围不同。在线图库、模板式 AIPPT 和文本改写默认仍调用原有工具服务 `https://server.pptist.cn`。需要替换服务时，在构建前用 `VITE_XSLIDE_TOOLS_BASE` 指定兼容的基础地址，接口前缀为 `/tools/`。不要在此变量中放入密钥。独立“AI 创作”工作区使用[单独的模型设置](./ai-workspace.md)。媒体上传和远程素材仍需要网络，配置见[后端说明](../backend/README.md)。
+独立维护与离线使用的范围不同。在线图库、模板式 AIPPT 和文本改写默认仍调用原有工具服务 `https://server.pptist.cn`。需要替换服务时，在构建前用 `VITE_XSLIDE_TOOLS_BASE` 指定兼容的基础地址，接口前缀为 `/tools/`。不要在此变量中放入密钥。独立“AI 创作”工作区使用[单独的模型设置](./ai-workspace.md)。未绑定媒体中心时，本机支持将 PNG、JPEG、WebP 原图写入文稿。其他媒体上传和远程素材仍需要网络，配置见[后端说明](../backend/README.md)。
 
 ## 本次核验
 

@@ -1,4 +1,5 @@
 import JSZip from 'jszip'
+import { pptxTypography, readPptxTheme, type PptxTypography } from './pptxTheme'
 import { findEmbeddedPresentationDocument } from './pptxPackage'
 import type {
   AnimationDirection,
@@ -15,6 +16,7 @@ import { canonicalEffectFromTimeline, directionFromName } from './effects'
 import { parsePptxMotionPath } from './motionPath'
 
 export interface PptxSourceElementMetadata extends PptxElementSource {
+  typography?: PptxTypography
   order: number
   kind: string
   children?: PptxSourceElementMetadata[]
@@ -150,7 +152,7 @@ const findDirectSourceNodes = (parent: Element) => elementChildren(parent).filte
   return ['sp', 'pic', 'graphicFrame', 'cxnSp', 'grpSp', 'contentPart'].includes(child.localName)
 })
 
-const parseSourceElements = (document: XMLDocument, slideIndex: number) => {
+const parseSourceElements = (document: XMLDocument, slideIndex: number, theme?: Awaited<ReturnType<typeof readPptxTheme>>) => {
   const shapeTree = firstByLocalName(document, 'spTree')
   if (!shapeTree) return []
 
@@ -167,6 +169,10 @@ const parseSourceElements = (document: XMLDocument, slideIndex: number) => {
       kind: node.localName,
     }
 
+    if (theme && (source.kind === 'sp' || source.kind === 'graphicFrame')) {
+      const typography = pptxTypography(node, theme)
+      if (typography) source.typography = typography
+    }
     if (node.localName === 'grpSp') {
       const children = findDirectSourceNodes(node)
       if (children.length) source.children = parseNodes(children)
@@ -427,7 +433,7 @@ export const createLegacyPptAnimations = (
   })
 }
 
-const browserXmlRuntime = (): PptxXmlRuntime => {
+export const browserXmlRuntime = (): PptxXmlRuntime => {
   if (typeof DOMParser === 'undefined' || typeof XMLSerializer === 'undefined') {
     throw new Error('PPTX metadata parsing requires an XML runtime')
   }
@@ -445,7 +451,7 @@ const parseXml = (source: string, xmlRuntime: PptxXmlRuntime) => {
 
 // PowerPoint can reorder pages without renaming the slide parts. Keep this order
 // aligned with pptxtojson so hidden pages, shape IDs and timings stay together.
-const orderedSlideFiles = async (zip: JSZip, xmlRuntime: PptxXmlRuntime) => {
+export const orderedSlideFiles = async (zip: JSZip, xmlRuntime: PptxXmlRuntime) => {
   const presentation = zip.file('ppt/presentation.xml')
   if (!presentation) {
     // Minimal slide-only archives have no presentation manifest.
@@ -493,6 +499,7 @@ export const parsePptxImportMetadata = async (
   if (!slideFiles) return { slides: [], hasEmbeddedSource, incomplete: true }
 
   let incomplete = false
+  const theme = await readPptxTheme(zip, xmlRuntime).catch(() => undefined)
   const slides = await Promise.all(slideFiles.map(async (path, slideIndex): Promise<PptxSlideMetadata> => {
     try {
       const file = zip.file(path)
@@ -501,7 +508,7 @@ export const parsePptxImportMetadata = async (
       const show = getAttribute(document.documentElement, 'show')?.trim().toLowerCase()
       return {
         hidden: show === '0' || show === 'false' || show === 'off' || undefined,
-        sourceElements: parseSourceElements(document, slideIndex),
+        sourceElements: parseSourceElements(document, slideIndex, theme),
         transition: parseTransition(document),
         animationTimeline: parseTimeline(document, xmlRuntime),
       }

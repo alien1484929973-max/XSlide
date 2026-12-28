@@ -238,6 +238,7 @@ const basePptxExportTimeline = (
 export const resolvePptxExportTimeline = (
   slide: Pick<PptxExportSlideLike, 'animationTimeline' | 'animations' | 'elements'>,
   exportedShapes?: ReadonlyMap<string, string>,
+  nativeGroups?: ReadonlyMap<string, string>,
 ): AnimationTimeline | undefined => {
   const source = basePptxExportTimeline(slide)
   if (!source?.animations.length) return undefined
@@ -252,6 +253,7 @@ export const resolvePptxExportTimeline = (
   const animations = source.animations.flatMap(animation => {
     const groupId = animation.target.groupId
     if (!groupId) return [animation]
+    if (nativeGroups?.has(groupId)) return [animation]
     // Legacy Office export flattens the group. Only its first exported member
     // owns the trigger. All remaining members share the same click and delay.
     return (groups.get(groupId) || []).map((elementId, index) => ({
@@ -267,6 +269,7 @@ export const resolvePptxExportTimeline = (
 export const writePptxTiming = (
   timeline: AnimationTimeline | undefined,
   elementIdToShapeId: ReadonlyMap<string, string> | Record<string, string>,
+  nativeGroups?: ReadonlyMap<string, string>,
 ) => {
   if (!timeline?.animations.length) return ''
   const shapeIdFor = (elementId: string) => elementIdToShapeId instanceof Map
@@ -277,7 +280,7 @@ export const writePptxTiming = (
   const writable: Array<{ animation: TimelineAnimation; shapeId: string }> = []
   for (const animation of timeline.animations) {
     const elementId = animation.target.elementId
-    const shapeId = elementId ? shapeIdFor(elementId) : undefined
+    const shapeId = animation.target.groupId ? nativeGroups?.get(animation.target.groupId) : elementId ? shapeIdFor(elementId) : undefined
     if (shapeId && !animation.target.widgetPart) writable.push({ animation, shapeId })
   }
 
@@ -359,7 +362,7 @@ export const analyzePptxExportCompatibility = (
     if (transition) {
       const known = ['none', 'no', 'cut', 'fade', 'dissolve', 'push', 'wipe', 'cover', 'uncover', 'pull', 'morph'].includes(transition.type)
       const status: PptxExportCompatibility = known
-        ? transition.source === 'editor' && transition.type !== 'morph' ? 'approximate' : 'exact'
+        ? transition.source === 'editor' && !['none', 'no', 'morph'].includes(transition.type) ? 'approximate' : 'exact'
         : 'approximate'
       statuses.push(status)
       if (status !== 'exact') {
@@ -384,7 +387,7 @@ export const analyzePptxExportCompatibility = (
           message: status === 'unsupported'
             ? `动画 ${animation.id} 无法写入普通 PPTX，将保留元素最终状态。`
             : animation.target.groupId
-              ? '组合动画会拆到成员上同步播放，移动路径和旋转中心可能变化。'
+              ? '简单组合保留为整体。复杂组合会拆到成员上同步播放，移动路径和旋转中心可能变化。'
               : `动画 ${animation.id} 将导出为近似的 PowerPoint 效果。`,
         })
       }

@@ -29,8 +29,9 @@
           class="config-item"
           v-model:value="exportMode"
         >
-          <RadioButton style="width: 50%;" value="standard">标准版</RadioButton>
-          <RadioButton style="width: 50%;" value="image">纯图版</RadioButton>
+          <RadioButton v-if="originalPptx" style="flex: 1;" value="original">保留原版</RadioButton>
+          <RadioButton style="flex: 1;" value="standard">标准版</RadioButton>
+          <RadioButton style="flex: 1;" value="image">纯图版</RadioButton>
         </RadioGroup>
       </div>
       <div class="row" style="margin-bottom: 32px" v-if="rangeType === 'custom'">
@@ -45,7 +46,12 @@
         />
       </div>
       
-      <template v-if="exportMode === 'standard'">
+      <div v-if="exportMode === 'original'" class="compatibility" :class="{ 'status-approximate': originalError }">
+        <strong>{{ originalError ? '无法保留原版' : originalSummary }}</strong>
+        <span v-if="originalError" role="alert">{{ originalError }}。可改用标准版，原文件不会被覆盖。</span>
+        <span v-else>保留原文件中的母版、动画、备注、隐藏内容和媒体。仅本次打开可用，导出后可用 WPS 继续编辑。</span>
+      </div>
+      <template v-else-if="exportMode === 'standard'">
         <div class="row">
           <div class="title">忽略音频/视频：</div>
           <div class="config-item">
@@ -79,7 +85,7 @@
       <div class="tip" v-else>每页导出为一张图片，无法编辑对象、播放动画或恢复互动原稿。</div>
     </div>
     <div class="btns">
-      <Button class="btn export" type="primary" @click="execExport()"><i-icon-park-outline:download /> 导出 PPTX</Button>
+      <Button class="btn export" type="primary" :disabled="exportMode === 'original' && !!originalError" @click="execExport()"><i-icon-park-outline:download /> 导出 PPTX</Button>
       <Button class="btn close" @click="emit('close')">关闭</Button>
     </div>
 
@@ -88,10 +94,13 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
+import { saveAs } from 'file-saver'
 import { storeToRefs } from 'pinia'
 import { useSlidesStore } from '@/store'
-import { analyzePptxExportCompatibility } from '@xslide/presentation-core'
+import { analyzePptxExportCompatibility, writeOriginalPptx } from '@xslide/presentation-core'
+import { planOriginalPptx } from '@/utils/pptxOriginal'
+import { serializePresentation } from '@/utils/presentation'
 import useExport from '@/hooks/useExport'
 
 import ThumbnailSlide from '@/views/components/ThumbnailSlide/index.vue'
@@ -106,13 +115,13 @@ const emit = defineEmits<{
   (event: 'close'): void
 }>()
 
-const { slides, currentSlide } = storeToRefs(useSlidesStore())
+const { slides, currentSlide, originalPptx } = storeToRefs(useSlidesStore())
 
 const { exportPPTX, exportImagePPTX, exporting } = useExport()
 
 const imageThumbnailsRef = useTemplateRef<HTMLElement>('imageThumbnailsRef')
 const rangeType = ref<'all' | 'current' | 'custom'>('all')
-const exportMode = ref<'standard' | 'image'>('standard')
+const exportMode = ref<'original' | 'standard' | 'image'>(originalPptx.value ? 'original' : 'standard')
 const range = ref<[number, number]>([1, slides.value.length])
 const masterOverwrite = ref(true)
 const ignoreMedia = ref(true)
@@ -127,8 +136,30 @@ const selectedSlides = computed(() => {
 })
 
 const renderSlides = computed(() => {
-  if (exportMode.value === 'standard') return []
+  if (exportMode.value !== 'image') return []
   return selectedSlides.value
+})
+const writeError = ref('')
+const original = computed(() => {
+  if (exportMode.value !== 'original' || !originalPptx.value) return null
+  if (rangeType.value !== 'all') return { error: '保留原版需选择全部页面' }
+  try {
+    return { plan: planOriginalPptx(originalPptx.value, serializePresentation()) }
+  }
+  catch (error) {
+    return { error: error instanceof Error ? error.message : '无法核对原始内容' }
+  }
+})
+watch(original, () => {
+  writeError.value = ''
+})
+const originalError = computed(() => writeError.value || original.value?.error)
+const originalSummary = computed(() => {
+  const plan = original.value?.plan
+  if (!plan) return ''
+  const moved = plan.order.some((page, i) => page !== i)
+  if (!moved && !plan.changes.length) return '内容未变，直接导出原文件'
+  return [moved && '调整页序', plan.changes.length && '更新 ' + plan.changes.length + ' 页'].filter(Boolean).join('，')
 })
 const compatibility = computed(() => analyzePptxExportCompatibility(selectedSlides.value))
 const issuesByPage = computed(() => {
@@ -148,7 +179,28 @@ const compatibilityLabel = computed(() => ({
   unsupported: '包含无法导出的动画',
 }[compatibility.value.status]))
 
-const execExport = () => {
+const execExport = async () => {
+  if (exporting.value) return
+  if (exportMode.value === 'original') {
+    const source = originalPptx.value
+    const plan = original.value?.plan
+    if (!source || !plan || originalError.value) return
+    exporting.value = true
+    try {
+      const modified = plan.changes.length || plan.order.some((page, i) => page !== i)
+      const output = modified
+        ? new Blob([await writeOriginalPptx(await source.file.arrayBuffer(), plan)], { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' })
+        : source.file
+      saveAs(output, source.file.name.replace(/\.pptx$/i, '') + ' - XSlide.pptx')
+    }
+    catch (error) {
+      writeError.value = error instanceof Error ? error.message : '无法写回原文件'
+    }
+    finally {
+      exporting.value = false
+    }
+    return
+  }
   if (exportMode.value === 'standard') {
     exportPPTX(selectedSlides.value, masterOverwrite.value, ignoreMedia.value)
   } 
