@@ -6,7 +6,7 @@ import type { Slide } from '@/types/slides'
 import { presentationMorphKeyForCopy } from '@pptist/presentation-core'
 import { copyText, readClipboard } from '@/utils/clipboard'
 import { encrypt } from '@/utils/crypto'
-import { createElementIdMap } from '@/utils/element'
+import { createElementIdMap, remapLineConnections, remapWidgetStateKeyForCopy } from '@/utils/element'
 import { KEYS } from '@/configs/hotkey'
 import message from '@/utils/message'
 import usePasteTextClipboardData from '@/hooks/usePasteTextClipboardData'
@@ -98,6 +98,8 @@ export default () => {
     for (const element of slide.elements) {
       const newId = elIdMap[element.id]
       element.morphKey = presentationMorphKeyForCopy(element, newId, false)
+      remapWidgetStateKeyForCopy(element, newId, false)
+      remapLineConnections(element, elIdMap)
       element.id = newId
       if (element.groupId) element.groupId = groupIdMap[element.groupId]
     }

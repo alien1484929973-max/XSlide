@@ -8,6 +8,8 @@ import {
   PPTIST_PPTX_EMBEDDED_DOCUMENT_CONTENT_TYPE,
   PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH,
   PPTIST_PPTX_EMBEDDED_DOCUMENT_RELATIONSHIP,
+  presentationTableHeightsFromPptx,
+  presentationTableRowHeight,
   stripImplicitRichTextLinks,
   writePptxEmbeddedDocumentContentType,
   writePptxEmbeddedDocumentRelationship,
@@ -32,11 +34,54 @@ test('schema migration upgrades v1 documents and clamps their last slide index',
     lastSlideIndex: 20,
   }, defaults)
 
-  assert.equal(migrated.schemaVersion, 4)
+  assert.equal(migrated.schemaVersion, 5)
   assert.equal(migrated.title, 'Legacy')
   assert.equal(migrated.width, 1200)
   assert.equal(migrated.lastSlideIndex, 1)
   assert.deepEqual(migrated.slides.map(slide => slide.id), ['one', 'two'])
+})
+
+test('v4 animation targets migrate unchanged and retain whole-widget semantics', () => {
+  const slide = {
+    id: 'one',
+    elements: [{ id: 'widget', type: 'widget', widgetScroll: { mode: 'fit', scrollbar: 'hidden' } }],
+    animationTimeline: { version: 1, animations: [{ id: 'show', target: { elementId: 'widget' } }] },
+  }
+  const migrated = migratePresentationDocument({ schemaVersion: 4, slides: [slide] }, defaults)
+  assert.equal(migrated.schemaVersion, 5)
+  assert.deepEqual(migrated.slides[0], slide)
+})
+
+test('legacy tables retain uniform heights while imported PPTX rows keep their individual sizes', () => {
+  const table = { id: 'table', type: 'table', cellMinHeight: 36, data: [[], []] }
+  const migrated = migratePresentationDocument({ schemaVersion: 4, slides: [{ id: 'one', elements: [table] }] }, defaults)
+  assert.deepEqual(migrated.slides[0], { id: 'one', elements: [table] })
+  assert.equal(presentationTableRowHeight(undefined, 1, table.cellMinHeight), 36)
+
+  const imported = presentationTableHeightsFromPptx([80, 30, 55], 3, 2)
+  assert.deepEqual(imported, { cellMinHeight: 60, rowHeights: [160, 60, 110] })
+  assert.deepEqual(presentationTableHeightsFromPptx([0, 30], 3, 1), {
+    cellMinHeight: 30, rowHeights: [30, 30, 30],
+  })
+})
+
+test('legacy rounded callouts gain their original default edit handles without changing their path', () => {
+  const slide = { id: 'one', elements: [
+    { id: 'old', type: 'shape', pathFormula: 'roundMessage', path: 'M 0 0 Z' },
+    { id: 'edited', type: 'shape', pathFormula: 'roundMessage', keypoints: [0.7, 0.3] },
+  ] }
+  const migrated = migratePresentationDocument({ schemaVersion: 4, slides: [slide] }, defaults)
+  assert.deepEqual(migrated.slides[0], { id: 'one', elements: [
+    { ...slide.elements[0], keypoints: [0.5, 0.2] },
+    slide.elements[1],
+  ] })
+})
+
+test('legacy lines keep their geometry and remain unbound after migration', () => {
+  const line = { id: 'line', type: 'line', left: 12, top: 34, start: [0, 8], end: [80, 0] }
+  const slide = { id: 'one', elements: [line] }
+  const migrated = migratePresentationDocument({ schemaVersion: 4, slides: [slide] }, defaults)
+  assert.deepEqual(migrated.slides[0], slide)
 })
 
 test('schema migration gives widgets an explicit hidden scrollbar policy', () => {

@@ -2,6 +2,10 @@
 
 > 注意，该文档专用于 AI 生成，并非完整数据定义
 
+本页主要描述页面和部分元素，不是完整版本文稿、修改协议或安全校验规则。
+生成已有课件时应使用实际文稿尺寸；关于生成与校验边界的讨论见
+[AI 课件创作方案](../docs/ai-courseware-authoring.md)。
+
 约定默认画布：
 
 - 逻辑宽度固定为 `1000`
@@ -384,6 +388,8 @@ filter: brightness(108%) contrast(105%) blur(2px) opacity(92%);
 | `opacity` | `number` | 可选 | 透明度，`0~1` |
 | `shadow` | `object` | 可选 | 阴影，参考共享样式结构 |
 | `text` | `object` | 可选 | 形状内文本 |
+| `pathFormula` | `string` | 可选 | 编辑器内置的可编辑路径公式名称 |
+| `keypoints` | `number[]` | 可选 | 对应路径公式的调整点；须与公式要求一致 |
 
 ### `path` 绘制规范
 
@@ -478,6 +484,7 @@ filter: brightness(108%) contrast(105%) blur(2px) opacity(92%);
 | `top` | `number` | 必须 | 线条局部坐标系左上角在页面中的位置 |
 | `start` | `[number, number]` | 必须 | 起点，相对 `left/top` |
 | `end` | `[number, number]` | 必须 | 终点，相对 `left/top` |
+| `startBinding` / `endBinding` | `object` | 可选 | `{ "elementId": "同页形状ID", "anchor": "top" | "right" | "bottom" | "left" }` |
 | `width` | `number` | 必须 | 线宽，不是包围盒宽度 |
 | `style` | `"solid" \| "dashed" \| "dotted"` | 必须 | 线型 |
 | `color` | `string` | 必须 | 线条颜色 |
@@ -491,6 +498,8 @@ filter: brightness(108%) contrast(105%) blur(2px) opacity(92%);
 - `width` 表示描边粗细，不表示几何宽度
 - 方向完全由 `start` 和 `end` 决定
 - `left/top` 只是线条局部坐标系的锚点
+- 绑定目标只能是同页形状；生成文稿时仍须填写与锚点相符的端点坐标。播放器使用保存的
+  几何，不在放映时重新计算绑定；无绑定的旧线条保持原状。
 
 ## 表格元素 `table`
 
@@ -536,6 +545,7 @@ filter: brightness(108%) contrast(105%) blur(2px) opacity(92%);
 | `theme` | `object` | 可选 | 表格主题色和头尾行列标记 |
 | `colWidths` | `number[]` | 必须 | 每列宽度占比，总和应为 `1` |
 | `cellMinHeight` | `number` | 必须 | 每行最小高度 |
+| `rowHeights` | `number[]` | 可选 | 各行最小高度，须为正数；未指定的行使用 `cellMinHeight` |
 | `data` | `TableCell[][]` | 必须 | 二维单元格数据 |
 
 ### 单元格 `TableCell`

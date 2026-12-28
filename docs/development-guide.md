@@ -10,6 +10,8 @@ PPTist 是一个 Vue 3 + TypeScript 的 Web 幻灯片编辑器。本 Fork 额外
 
 - 单用户云文稿、PostgreSQL 持久化、Session 登录和乐观锁；
 - 服务端媒体代理和加密保存的媒体 API Key；
+- 无数据库的本地文稿模式、智能体 CLI 和基于正式播放器的 PNG 预览；
+- 本地 AI 创作工作区，可生成独立原生文稿、预览并应用局部修改；
 - 与 Vue 解耦的动画、Morph、PPTX 元数据核心；
 - 可独立发布、无框架依赖的 DOM 播放器；
 - 版本化演示文稿 JSON、兼容性审计和资源可移植性审计。
@@ -17,13 +19,21 @@ PPTist 是一个 Vue 3 + TypeScript 的 Web 幻灯片编辑器。本 Fork 额外
 推荐开发环境为 Node.js 22 和 npm。播放器包声明的最低运行版本是 Node.js 18，
 但仓库 CI、构建和后端统一以 Node.js 22 验证。
 
+需要将课件嵌入课堂或由教师翻页控制教学活动时，先阅读
+[课堂课件接入审读](./classroom-presentation-review.md)。其中区分现有能力和建议方案；
+课堂平台适配及正式学习数据由宿主负责，不属于播放器的既有通用契约。
+
+本地 AI 工作区的模型配置、已实现范围和限制见[AI 创作工作区](./ai-workspace.md)；图片生成、
+课堂活动等后续设计见[AI 课件创作方案](./ai-courseware-authoring.md)。活动编辑器的命令行控制
+见[本地编辑器与智能体控制](./local-agent-editor.md)。
+
 ## 2. 总体架构
 
 ```mermaid
 flowchart LR
   UI["Vue 编辑器 / 移动端"] --> Store["Pinia 状态"]
   Store --> Serialize["serializePresentation / migratePresentation"]
-  Serialize --> JSON["schemaVersion = 4 的文稿 JSON"]
+  Serialize --> JSON["schemaVersion = 5 的文稿 JSON"]
   JSON --> Cloud["Cloud API / PostgreSQL JSONB"]
   JSON --> Adapter["PresentationPlayerCanvas"]
   Adapter --> Player["pptist-presentation-player"]
@@ -42,7 +52,7 @@ flowchart LR
   ECharts SVG 和浏览器原生媒体工作。
 - 单向实心箭头的擦除动画会从形状路径测量箭头底边；仅当箭头自身是动画目标时，播放器
   跨过三角箭头头部区间，避免矩形裁剪造成半边箭头折叠。组合、段落和普通形状保持连续擦除。
-- `backend/` 是独立 Node.js HTTP 服务，文稿内容以 JSONB 保存到 PostgreSQL。
+- `backend/` 是独立 Node.js HTTP 服务：云模式保存到 PostgreSQL JSONB，本地模式以文件和 revision 保存。
 - 编辑器预览先由 `serializePresentation()` 生成正式 JSON，再通过工作区安装包
   `pptist-presentation-player` 播放。不要在编辑器里维护第二套播放语义。
 
@@ -63,6 +73,11 @@ flowchart LR
 | `packages/presentation-core/` | schema、PPTX 元数据、动画、Morph、播放游标 | `src/index.ts` |
 | `packages/presentation-player/` | 独立 DOM 渲染器和播放器公共 API | `src/index.ts`、`src/player.ts` |
 | `backend/` | 身份认证、文稿 CRUD、媒体代理、数据库初始化 | `index.mjs` |
+| `src/agent/` | 本地编辑器命令、批处理校验和正式播放器预览 | `bridge.ts`、`operations.ts` |
+| `src/agent/ai.ts` | AI 上下文、草稿授权、预览和应用 | `prepareAiPreview()` |
+| `src/views/Editor/AIWorkspacePanel.vue` | 本地模型配置与 AI 创作工作区 | 顶部“AI 创作” |
+| `backend/local-server.mjs` | 回环服务、命令分发、本机文件文稿与远端 Media | `local-documents.mjs`、`agent-bridge.mjs` |
+| `backend/ai-assistant.mjs` | 本机模型配置适配、JSON 草稿与请求限制 | `requestAiDraft()` |
 | `scripts/` | 清理、迁移、播放器打包、统一产物装配 | `assemble-dist.mjs` |
 | `doc/`、`docs/` | 专题说明和当前工程文档 | `docs/README.md` |
 
@@ -120,12 +135,25 @@ npm run cloud-server
 健康检查为 `GET http://127.0.0.1:3175/api/cloud/health`。后端启动时会创建或补齐
 PostgreSQL 表；首次创建用户时必须提供 `scrypt$...` 格式的管理员密码哈希。
 
+无需数据库的本地使用可运行 `npm run local:start`，打开 `http://127.0.0.1:5190/`。
+文稿保存在被 Git 忽略的 `backend/data/local-editor/documents/`，CLI 由 `npm run agent -- help`
+查看。首次自动构建，源码更新后先停止服务再运行 `npm run local:start -- --rebuild`。
+详细使用、连接保护和失败恢复见[本地编辑器与智能体控制](./local-agent-editor.md)。
+
+Media 公网入口由阿里云网关终止 HTTPS，经 WireGuard 复用腾讯云 `media.kjxs.top` 内网路由；
+PPTist 继续保存 `media.kjxs.site` 公开链接。2026-11-06 已完成真实 WebP 上传、外链读取和
+带图片预览验收，拓扑、备份位置和验证记录见上述专题文档。
+
 ### 4.4 常用命令
 
 | 命令 | 用途 |
 | --- | --- |
 | `npm run dev` | 构建播放器后启动 Vite 开发服务器 |
 | `npm run cloud-server` | 启动云文稿 API |
+| `npm run local:start` / `local:stop` / `local:status` | 启动、停止或查询后台本地编辑器 |
+| `npm run local` / `local:serve` | 前台运行本地编辑器，有/无构建 |
+| `npm run agent -- help` | 查看智能体控制、上传和预览命令 |
+| `npm run test:local` | 验证本地文件保存、图片优化和命令桥 |
 | `npm run test:core` | 运行领域核心测试 |
 | `npm run test:player` | 运行播放器单元和 DOM 测试 |
 | `npm run check:docs` | 检查仓库内 Markdown 本地链接 |
@@ -157,7 +185,8 @@ PostgreSQL 表；首次创建用户时必须提供 `scrypt$...` 格式的管理�
 
 `src/store/main.ts` 保存选择、画布缩放、面板开关等临时 UI 状态；
 `src/store/documents.ts` 管理登录、文稿列表、脏状态、保存和 revision；
-`src/store/snapshot.ts` 使用 IndexedDB 保存最多 20 个撤销/重做快照。
+`src/store/snapshot.ts` 使用 IndexedDB 保存最多 20 个撤销/重做快照；操作串行写入并去除相同内容。
+智能体通过 `commitSlidesTransaction()` 检查原稿未变，先暂存前后历史再写入 Pinia，一批为一次撤销。
 
 ### 5.2 正式 JSON
 
@@ -168,7 +197,7 @@ PostgreSQL 表；首次创建用户时必须提供 `scrypt$...` 格式的管理�
 - `migratePresentation()` 接受旧版本数据并迁移到当前 schema；
 - `applyPresentation()` 将正式文稿安全应用到编辑状态。
 
-当前 `schemaVersion` 为 4，由 `packages/presentation-core/src/types.ts` 定义。正式文稿包含
+当前 `schemaVersion` 为 5，由 `packages/presentation-core/src/types.ts` 定义。正式文稿包含
 标题、画布尺寸、主题、页面和最后播放页。新增持久化字段时必须同时处理：
 
 1. 编辑器类型和默认值；
@@ -178,6 +207,11 @@ PostgreSQL 表；首次创建用户时必须提供 `scrypt$...` 格式的管理�
 5. 测试、公共声明和文档。
 
 不要从组件或云服务手工拼装另一种文稿结构。
+
+版本 5 的网页组件动画可指定 `target.widgetPart`；缺省时动画作用于整个元素。表格可用
+`rowHeights` 保存各行最小高度，旧数据或缺少的行仍使用 `cellMinHeight`。线条可用
+`startBinding` / `endBinding` 指向同页形状及其四边中点；旧线条没有绑定，几何保持不变。
+旧圆角对话框缺少关键点时，迁移补入原始默认值而不改动已有路径。
 
 ### 5.3 元素身份
 
@@ -190,6 +224,13 @@ PostgreSQL 表；首次创建用户时必须提供 `scrypt$...` 格式的管理�
 同页复制表示新对象，应生成新的身份；跨页复制或复制整页表示对象延续，应保留或派生
 稳定 `morphKey`。统一使用 `presentationMorphKeyForCopy()`，不要在粘贴逻辑中自行猜测。
 
+连接线的形状 ID 也必须在复制时重映射；未一同复制的目标应解除绑定。移动、缩放或旋转
+形状时，编辑器根据形状最终几何批量更新相连端点和曲线控制点；主动移动线条时，未一同
+变换的目标解除绑定。删除目标后保留端点位置。`src/utils/presentation.ts` 加载文稿时会
+清理无效绑定并解析有效连接；Pinia action 和画布预览分别更新持久状态与拖动过程。
+播放器使用保存的线条几何，不在播放中重新计算绑定。PowerPoint 标准对象只接收静态线条
+几何；本项目导出的 PPTX 内嵌完整 PPTist 文稿，可供网页播放器读取。
+
 ## 6. 编辑器开发约定
 
 ### 6.1 数据修改
@@ -197,7 +238,7 @@ PostgreSQL 表；首次创建用户时必须提供 `scrypt$...` 格式的管理�
 - 内容修改优先通过 `useSlidesStore()` action 完成，让云文稿脏状态追踪能观察到操作。
 - 完成一个用户可撤销的编辑动作后，通过 `useHistorySnapshot()` 添加历史快照。
 - 页面切换、模板加载等非内容状态不要制造无意义保存或撤销记录。
-- 批量改 ID 时必须同步更新组合、动画目标、页面链接和 Morph 页面对关联。
+- 批量改 ID 时必须同步更新组合、动画目标、页面链接、连接线和 Morph 页面对关联。
 - 不要原地复用来自剪贴板、模板或外部 JSON 的对象；先深拷贝，再生成新 ID。
 
 ### 6.2 新增或修改元素类型
@@ -254,6 +295,12 @@ PPTX 导入导出和 JSON 迁移。
 
 滚轮、键盘和点击调用的是同一播放游标。滚轮一手势最多推进一个动画步骤：播放过程中滚动
 先立即完成当前步骤，空闲时再推进下一步骤，只有当前页步骤耗尽后才翻页。
+
+网页组件的业务状态使用播放器内独立的运行时 store，以 `widgetStateKey`（缺省为元素 ID）
+读写；默认 store 随 `load()` 重置，宿主可注入同步 store。组件在状态变化时写入，离页后旧
+组件的写入被忽略。播放器向组件提供编译后步骤的开始通知和恢复游标通知，重建或快速跳转时
+不重放业务事件；核心仍是触发顺序的唯一来源。状态不属于文稿 schema。网页组件同页复制及
+模板新建采用新 state key，跨页复制保留 key；旧组件缺少 key 时跨页副本使用源元素 ID。
 
 ### 7.2 动画效果
 
@@ -337,6 +384,8 @@ PPTX 导出”中的哪一层。
 
 同源网页内容使用 `PlayerOptions.widgets` 注册表。普通编辑器插入要求友好名称，并自动生成持久化的 `widgetId` 和 state key。宿主先通过 `inspectPresentationRequirements()` 取得每个 `widgetId`、友好名称、页码、元素 ID、尺寸和出现时机，再以精确 `widgetId` 注册实现；名称解析仅作为便捷回退。新建组件默认立即挂载、允许交互，并使用 `fit + contain + hidden`：固定在元素矩形内、鼠标位于组件上时不把滚轮交给播放器。插入时可开启 `document` 长页面滚动、显示滚动条及 `handoff` 边界翻页。版本和延迟挂载等高级字段保留在 schema 中供外部生成器使用。
 
+网页组件动画默认作用于整个组件。编辑器可为动画填写 `target.widgetPart`，由宿主在真实组件中同步渲染同名的 HTML `data-pptist-widget-part` 节点；同名节点共享该动画。核心时间线把整体和不同部件作为独立目标，旧文稿没有该字段时继续作用于整体。播放器在放映、后退和定位时重建部件状态；为准备初始隐藏状态，使用部件动画的组件即使配置 `onReveal` 也立即挂载。名称缺失通过 `onWidgetIssue` 报告，不能退回动画整个组件。Canvas、跨源 iframe、Shadow DOM 和异步生成的内部节点不在此 DOM 目标协议内。标准 PPTX 不支持组件内部动画，兼容性报告将其标为 unsupported，嵌入的网页文稿保留完整数据。
+
 根应用依赖的是播放器正式包名和已构建 `dist`，而不是 Vite 源码别名。因此修改播放器后，
 在浏览器检查前至少执行：
 
@@ -348,6 +397,8 @@ npm run test:player
 完整外部交付契约见 [播放器架构](./presentation-player-architecture.md) 和
 [播放器使用指南](./presentation-player-usage.md)。
 
+组件注册缺失或版本不兼容时，播放器保留 `onWidgetIssue` 阻塞诊断，但可使用文稿现有 `poster` 经宿主资源策略解析后显示静态海报。该回退只改善独立预览，不运行组件、不使协议检查通过，也不替代课堂宿主。兼容实现正常注册时不加载回退海报；资源策略拒绝时不加载图片。相关行为由播放器 DOM 测试覆盖。
+
 ## 10. 云文稿、数据库与媒体
 
 后端是单用户 Node.js HTTP API：
@@ -358,7 +409,8 @@ npm run test:player
 - 保存请求携带 `revision`，条件更新失败返回 `409 version_conflict`；
 - 删除是 `deleted_at` 软删除；
 - 媒体 API Key 使用 AES-256-GCM 加密后存储；
-- 文件上传经 `/api/cloud/documents/{id}/media` 流式代理到外部媒体服务。
+- 文件上传经 `/api/cloud/documents/{id}/media` 代理到外部媒体服务；音视频保持流式，图片和 poster
+  在受限缓冲中优化为 WebP，具体格式例外和参数见[本地控制指南](./local-agent-editor.md#上传与预览)。
 
 浏览器中的 Blob URL 不能持久交付。保存前，`src/services/media.ts` 会物化待上传媒体并把
 文稿中的临时资源替换为长期 URL。不要把数据库 URL、密码哈希、Session、媒体 API Key、
@@ -375,11 +427,13 @@ API、环境变量和生产配置分别见 [`backend/README.md`](../backend/READ
 | --- | --- |
 | 文档 | `npm run check:docs`、`git diff --check`，人工检查命令 |
 | 普通 Vue/TS 编辑器 | 定向 ESLint、`npm run type-check`、`npm run build-only` |
+| 编辑器连接线或可编辑形状 | `npm run test:editor`，加普通编辑器检查和真实浏览器交互验证 |
 | core 类型/动画/Morph/schema | `npm run test:core`、`npm run type-check` |
 | 播放器渲染或 API | `npm run test:core`、`npm run test:player`、`npm run build:player` |
 | 播放器发布契约 | 上述测试加 `npm run verify:player-package` |
-| 完整发布 | `npm run clean` 后运行 core/player 测试、包验证和 `npm run build` |
+| 完整发布 | `npm run clean` 后运行 core/editor/player 测试、包验证和 `npm run build` |
 | 后端 | 对修改的 `.mjs` 做语法检查，并用真实 PostgreSQL 验证 health、登录和相关 API |
+| 本地服务与智能体 | `npm run test:local`、`npm run test:editor`，加普通编辑器检查和真实浏览器闭环 |
 
 UI、动画和 Morph 不能只靠单元测试。需要在真实 Chromium 浏览器中检查布局、交互、动画终态、
 快速连续输入、页面缩放和字体栅格差异。截图基准范围见
@@ -413,7 +467,7 @@ GitHub Actions：
 首次发布前需要在 npm 包设置中添加 GitHub Actions Trusted Publisher：仓库所有者填写
 `alien1484929973-max`，仓库填写 `PPTist`，工作流文件填写
 `release-presentation-player.yml`。配置完成后无需在本机登录 npm，也不需要保存
-`NPM_TOKEN`；版本发布使用例如 `presentation-player-v0.2.1` 的 Git 标签触发。
+`NPM_TOKEN`；版本发布使用例如 `presentation-player-v0.3.0` 的 Git 标签触发。
 
 本机开发也可以使用一次性的浏览器授权建立用户级 npm 凭据：
 

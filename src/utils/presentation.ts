@@ -6,6 +6,7 @@ import {
 } from '@pptist/presentation-core'
 import type { PresentationContent } from '@/types/cloud'
 import type { Slide, SlideTheme } from '@/types/slides'
+import { resolveLineConnections } from '@/utils/element'
 import { useSlidesStore } from '@/store/slides'
 
 const defaultTheme: SlideTheme = {
@@ -91,7 +92,10 @@ export const migratePresentation = (input: unknown): PresentationContent => {
   })
   return cloneSerializable({
     ...migrated,
-    slides: migrateRichTextLinks(migrated.slides),
+    slides: migrateRichTextLinks(migrated.slides).map(slide => ({
+      ...slide,
+      elements: resolveLineConnections(slide.elements),
+    })),
   })
 }
 

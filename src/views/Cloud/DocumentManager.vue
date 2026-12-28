@@ -10,7 +10,7 @@
       <div class="manager-header">
         <div>
           <h2>我的文稿</h2>
-          <p>共 {{ documents.length }} 个云端文稿</p>
+          <p>共 {{ documents.length }} 个{{ isLocalEditor() ? '本地' : '云端' }}文稿</p>
         </div>
         <div class="manager-header-actions">
           <Button @click="mediaSettingsVisible = true"><i-icon-park-outline:setting-two /> 媒体中心</Button>
@@ -58,8 +58,8 @@
       </div>
 
       <div class="manager-footer">
-        <span>已登录：{{ user?.username }}</span>
-        <button @click="logout()"><i-icon-park-outline:logout /> 退出登录</button>
+        <span>{{ isLocalEditor() ? '本地文稿' : `已登录：${user?.username}` }}</span>
+        <button v-if="!isLocalEditor()" @click="logout()"><i-icon-park-outline:logout /> 退出登录</button>
       </div>
     </div>
   </Modal>
@@ -77,6 +77,7 @@ import message from '@/utils/message'
 import Modal from '@/components/Modal.vue'
 import Button from '@/components/Button.vue'
 import MediaSettingsPanel from './MediaSettingsPanel.vue'
+import { isLocalEditor } from '@/agent/bridge'
 
 withDefaults(defineProps<{ visible: boolean, width?: number }>(), { width: 760 })
 const emit = defineEmits<{ (event: 'update:visible', value: boolean): void }>()

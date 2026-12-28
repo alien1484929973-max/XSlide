@@ -12,11 +12,13 @@ import type {
 } from './types'
 import { renderPresentationChart, type PlayerChartData, type PlayerChartType } from './chart'
 import { renderPresentationWidget } from './widgets'
+import type { WidgetRuntime } from './widgetRuntime'
 import tinycolor from 'tinycolor2'
 import {
   getPresentationLinePath,
   getPresentationLineRenderPath,
   isExplicitPresentationLink,
+  presentationTableRowHeight,
 } from '@pptist/presentation-core'
 import { resolvePlayerResourceUrl } from './resources'
 import { PRESENTATION_IMAGE_CLIP_PATHS } from './image'
@@ -490,6 +492,7 @@ type TableElementData = PlayerElement & {
   }>>
   colWidths?: number[]
   cellMinHeight?: number
+  rowHeights?: number[]
   outline?: PlayerOutline
   theme?: {
     color: string
@@ -531,7 +534,8 @@ const renderTable = (context: ElementRendererContext) => {
     : ['', '']
   for (const [rowIndex, row] of rows.entries()) {
     const tr = context.container.ownerDocument.createElement('tr')
-    tr.style.height = `${element.cellMinHeight || 20}px`
+    const rowHeight = presentationTableRowHeight(element.rowHeights, rowIndex, element.cellMinHeight || 20)
+    tr.style.height = `${rowHeight}px`
     for (const [colIndex, cell] of row.entries()) {
       if (hiddenCells.has(`${rowIndex}:${colIndex}`)) continue
       const td = context.container.ownerDocument.createElement('td')
@@ -546,7 +550,7 @@ const renderTable = (context: ElementRendererContext) => {
       const text = context.container.ownerDocument.createElement('div')
       text.className = 'pptist-player-cell-text'
       text.textContent = cell.text || ''
-      text.style.minHeight = `${Math.max(0, (element.cellMinHeight || 20) - 4)}px`
+      text.style.minHeight = `${Math.max(0, rowHeight - 4)}px`
       text.style.justifyContent = style.vAlign === 'middle' ? 'center' : style.vAlign === 'bottom' ? 'flex-end' : 'flex-start'
       text.style.color = style.color ? String(style.color) : '#000'
       text.style.fontSize = style.fontsize ? String(style.fontsize) : '14px'
@@ -683,6 +687,7 @@ export const renderElement = (
   presentation: PlayerDocument,
   options: PlayerOptions,
   onSlideLink: (slideId: string) => void,
+  widgetRuntime: WidgetRuntime,
   onCleanup: (cleanup: () => void) => void = () => {},
 ) : RenderElementResult => {
   const root = ownerDocument.createElement('div')
@@ -712,7 +717,7 @@ export const renderElement = (
   }
   const renderer = options.renderers?.[element.type] || (
     element.type === 'widget'
-      ? (widgetContext => renderPresentationWidget(widgetContext, options))
+      ? (widgetContext => renderPresentationWidget(widgetContext, options, widgetRuntime))
       : builtInRenderers[element.type]
   )
   const content = renderer?.(context)

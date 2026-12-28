@@ -13,6 +13,10 @@
 | 播放器架构或边界调整 | [播放器架构](./presentation-player-architecture.md) |
 | 播放兼容性验收 | [播放器兼容基准](./presentation-player-compatibility.md) |
 | 外部项目接入播放器 | [播放器依赖使用指南](./presentation-player-usage.md) |
+| 课堂嵌入与教师控制方案审读 | [课堂课件接入审读](./classroom-presentation-review.md) |
+| AI 生成和修改课件的早期方案 | [AI 课件创作方案](./ai-courseware-authoring.md) |
+| AI 创作工作区、模型配置和验证范围 | [AI 创作工作区](./ai-workspace.md) |
+| 本地部署、AI 命令行编辑和图片优化 | [本地编辑器与智能体控制](./local-agent-editor.md) |
 | 生产部署 | [`DEPLOYMENT.md`](../DEPLOYMENT.md) 和 [`backend/README.md`](../backend/README.md) |
 | PPTist 页面/元素 JSON | [`doc/AI_PPT_SCHEMA.md`](../doc/AI_PPT_SCHEMA.md) |
 | 扩展新元素 | [`doc/CustomElement.md`](../doc/CustomElement.md) |

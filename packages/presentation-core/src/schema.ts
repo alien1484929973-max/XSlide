@@ -40,6 +40,17 @@ const migrateWidgetScrollProtocol = <TSlide>(slides: TSlide[]): TSlide[] => slid
   return changed ? { ...slide, elements } as TSlide : slide
 })
 
+const migrateEditableShapeKeypoints = <TSlide>(slides: TSlide[]): TSlide[] => slides.map(slide => {
+  if (!isRecord(slide) || !Array.isArray(slide.elements)) return slide
+  let changed = false
+  const elements = slide.elements.map(element => {
+    if (!isRecord(element) || element.type !== 'shape' || element.pathFormula !== 'roundMessage' || element.keypoints !== undefined) return element
+    changed = true
+    return { ...element, keypoints: [0.5, 0.2] }
+  })
+  return changed ? { ...slide, elements } as TSlide : slide
+})
+
 /** Upgrade legacy cloud/editor documents without coupling the schema to Vue. */
 export const migratePresentationDocument = <TSlide, TTheme>(
   input: unknown,
@@ -51,7 +62,11 @@ export const migratePresentationDocument = <TSlide, TTheme>(
   const width = Number(source.width) || defaults.width
   const height = Number(source.height) || defaults.height
   const sourceSlides = Array.isArray(source.slides) && source.slides.length ? source.slides : defaults.slides
-  const slides = migrateWidgetScrollProtocol(sourceSlides)
+  // Version 5 adds an optional widgetPart target. Its absence already means
+  // the whole element, so old animation targets are deliberately left intact.
+  // Tables without rowHeights use cellMinHeight; lines without bindings remain
+  // independent, preserving the geometry of documents created before version 5.
+  const slides = migrateEditableShapeKeypoints(migrateWidgetScrollProtocol(sourceSlides))
 
   return {
     schemaVersion: CURRENT_PRESENTATION_SCHEMA_VERSION,

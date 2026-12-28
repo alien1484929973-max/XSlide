@@ -21,7 +21,8 @@ export const timelineTargetKey = (target: TimelineTarget) => {
   const character = target.characterRange
     ? `${target.characterRange.start}:${target.characterRange.end}`
     : '*'
-  return `${element}|p:${paragraph}|c:${character}`
+  const widgetPart = target.widgetPart ? `|w:${JSON.stringify(target.widgetPart)}` : ''
+  return `${element}|p:${paragraph}|c:${character}${widgetPart}`
 }
 
 export interface PlayableSlide {

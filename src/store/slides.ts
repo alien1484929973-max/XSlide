@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { omit } from 'lodash'
+import omit from 'lodash/omit.js'
 import { compileAnimationSteps, timelineTargetKey, type TimelineTrigger } from '@pptist/presentation-core'
 import type { Slide, SlideTheme, PPTElement, PPTAnimation, SlideTemplate } from '@/types/slides'
 import { detachMovedLineConnections, hasLineConnectionChanges, resolveLineConnections } from '@/utils/element'

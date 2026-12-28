@@ -9,13 +9,14 @@
 </template>
 
 <script lang="ts" setup>
-import { onMounted } from 'vue'
+import { onBeforeUnmount, onMounted } from 'vue'
 import { storeToRefs } from 'pinia'
 import { nanoid } from 'nanoid'
 import { useScreenStore, useMainStore, useSlidesStore, useDocumentsStore } from '@/store'
 import { LOCALSTORAGE_KEY_DISCARDED_DB } from '@/configs/storage'
 import { deleteDiscardedDB } from '@/utils/database'
 import { isPC } from '@/utils/common'
+import { startLocalAgent } from '@/agent/bridge'
 
 import Editor from './views/Editor/index.vue'
 import Screen from './views/Screen/index.vue'
@@ -35,6 +36,7 @@ const { screening } = storeToRefs(screenStore)
 const { authStatus, dirty, saveStatus } = storeToRefs(documentsStore)
 
 const isAudienceMode = new URLSearchParams(window.location.search).get('mode') === 'audience'
+let stopLocalAgent: (() => void) | undefined
 
 onMounted(async () => {
   if (isAudienceMode) {
@@ -47,8 +49,11 @@ onMounted(async () => {
   else {
     await deleteDiscardedDB()
     await documentsStore.initialize()
+    stopLocalAgent = await startLocalAgent()
   }
 })
+
+onBeforeUnmount(() => stopLocalAgent?.())
 
 window.addEventListener('beforeunload', event => {
   if (!isAudienceMode && (dirty.value || saveStatus.value === 'saving')) {

@@ -4,6 +4,7 @@ import { saveAs } from 'file-saver'
 import pptxgen from 'pptxgenjs'
 import tinycolor from 'tinycolor2'
 import { analyzePresentationResources } from 'pptist-presentation-player'
+import { presentationTableRowHeight } from '@pptist/presentation-core'
 import { toPng, toJpeg } from 'html-to-image'
 import { useSlidesStore } from '@/store'
 import type { PPTElementOutline, PPTElementShadow, PPTElementLink, Slide } from '@/types/slides'
@@ -917,6 +918,7 @@ export default () => {
                 fontFace: cell.style?.fontname || '微软雅黑',
                 fontSize: (cell.style?.fontsize ? parseInt(cell.style?.fontsize) : 14) / ratioPx2Pt.value,
               }
+              let fillColor: FormatColor | null = null
               if (theme && themeColor) {
                 let c: FormatColor
                 if (i % 2 === 0) c = subThemeColors[1]
@@ -927,17 +929,21 @@ export default () => {
                 else if (theme.colHeader && j === 0) c = themeColor
                 else if (theme.colFooter && j === row.length - 1) c = themeColor
 
-                cellOptions.fill = { color: c.color, transparency: (1 - c.alpha) * 100 }
+                fillColor = c
               }
-              if (cell.style?.backcolor) {
-                const c = formatColor(cell.style.backcolor)
-                cellOptions.fill = { color: c.color, transparency: (1 - c.alpha) * 100 }
+              if (cell.style?.backcolor) fillColor = formatColor(cell.style.backcolor)
+              if (fillColor) {
+                const { color, alpha } = fillColor
+                cellOptions.fill = theme && alpha < 1
+                  ? { color: tinycolor.mix('#ffffff', color, alpha * 100).toHexString() }
+                  : { color, transparency: (1 - alpha) * 100 }
               }
               if (cell.style?.color) cellOptions.color = formatColor(cell.style.color).color
 
               if (!hiddenCells.includes(`${i}_${j}`)) {
+                const text = formatHTML(serializeTableText(parseTableText(cell.text)).replace(/<p><\/p>/g, '<p><br></p>'))
                 _row.push({
-                  text: cell.text,
+                  text: text.length ? text : '',
                   options: cellOptions,
                 })
               }
@@ -952,6 +958,10 @@ export default () => {
             w: el.width / ratioPx2Inch.value,
             h: el.height / ratioPx2Inch.value,
             colW: el.colWidths.map(item => el.width * item / ratioPx2Inch.value),
+          }
+          if (el.rowHeights?.length && tableData.length === el.data.length) {
+            options.rowH = el.data.map((_, index) =>
+              presentationTableRowHeight(el.rowHeights, index, el.cellMinHeight) / ratioPx2Inch.value)
           }
           if (el.theme) options.fill = { color: '#ffffff' }
           if (el.outline.width && el.outline.color) {

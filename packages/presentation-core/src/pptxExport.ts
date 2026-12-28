@@ -274,7 +274,7 @@ export const writePptxTiming = (
   for (const animation of timeline.animations) {
     const elementId = animation.target.elementId
     const shapeId = elementId ? shapeIdFor(elementId) : undefined
-    if (shapeId) writable.push({ animation, shapeId })
+    if (shapeId && !animation.target.widgetPart) writable.push({ animation, shapeId })
   }
 
   const groups: Array<{ automatic: boolean; items: typeof writable }> = []
@@ -319,6 +319,7 @@ export const writePptxTiming = (
 
 const animationStatus = (animation: TimelineAnimation): PptxExportCompatibility => {
   if (!animation.target.elementId && !animation.target.groupId) return 'unsupported'
+  if (animation.target.widgetPart) return 'unsupported'
   if (animation.target.groupId || animation.target.paragraphRange || animation.target.characterRange) return 'approximate'
   const effect = canonicalEffectFromTimeline(animation)
   if (!effect) {

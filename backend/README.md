@@ -6,6 +6,10 @@ CRUD、revision 冲突保护、媒体凭据管理和媒体流式上传代理。
 完整开发流程见 [`docs/development-guide.md`](../docs/development-guide.md)，生产部署见
 [`DEPLOYMENT.md`](../DEPLOYMENT.md)。
 
+无需数据库的本地文稿模式使用 `npm run local:start`，详见
+[本地编辑器与智能体控制](../docs/local-agent-editor.md)。它复用文稿与媒体 API，由独立的
+`local-server.mjs` 启动，本节其余数据库和登录配置仍适用于云后端。
+
 ## 本地启动
 
 1. 准备 PostgreSQL 数据库和具有建表权限的本地账号。
@@ -52,6 +56,13 @@ CRUD、revision 冲突保护、媒体凭据管理和媒体流式上传代理。
   `PPTIST_MEDIA_MAX_AUDIO_BYTES`、`PPTIST_MEDIA_MAX_VIDEO_BYTES`：各媒体类型上传上限。
 - `PPTIST_EXPORT_IMAGE_MAX_BYTES`：PPTX 导出时单张外链图片的下载上限，默认 25 MiB。
 - `PPTIST_EXPORT_IMAGE_TIMEOUT_MS`：PPTX 导出时外链图片的下载超时，默认 15000 毫秒。
+- `PPTIST_IMAGE_MAX_DIMENSION`：上传图片最长边，默认 2560，范围 256–8192。
+- `PPTIST_IMAGE_WEBP_QUALITY`：静态图片 WebP 质量，默认 84，范围 1–100。
+- `PPTIST_IMAGE_MAX_PIXELS`：图片解码像素上限，默认 40000000，最高 100000000。
+
+图片和 poster 在上传到 Media 前统一优化，返回 `asset.optimization`；多帧 GIF/WebP、已达尺寸
+要求的 WebP 和 BMP 保留原字节，SVG 独立上传，音视频仍使用流式代理。新增 Sharp 原生依赖，
+升级云后端前需安装更新后的依赖。本地部署不会自动更新云后端。
 
 API Key 由登录用户在文稿管理器中绑定。浏览器不会收到已保存的明文；服务端验证后使用
 AES-256-GCM 加密，只把密文写入 PostgreSQL。凭据密钥丢失后，需要重新绑定 API Key。

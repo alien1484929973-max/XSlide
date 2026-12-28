@@ -151,6 +151,20 @@
           :options="getAnimationDirectionOptions(selectedAnimation)"
         />
       </div>
+      <div class="property-row" v-if="selectedWidgetAnimation">
+        <div class="property-label">内部目标</div>
+        <input
+          class="widget-part-input"
+          type="text"
+          maxlength="80"
+          :value="selectedAnimation.target?.widgetPart || ''"
+          placeholder="留空表示整个组件"
+          @change="event => updateWidgetPart(selectedAnimation, (event.target as HTMLInputElement).value)"
+        />
+      </div>
+      <div class="widget-part-hint" v-if="selectedWidgetAnimation">
+        内部目标名称需与放映网站提供的组件一致；内部效果在放映网站中显示。
+      </div>
       <div class="quick-settings-grid">
         <div class="quick-setting">
           <div class="quick-setting-label">开始</div>
@@ -197,7 +211,7 @@
             <div class="index" :class="{ simultaneous: element.index === '' }">{{ element.index || '•' }}</div>
             <span :class="['effect-bar', element.type]"></span>
             <div class="text-block">
-              <div class="object-name">{{ element.elementLabel }}</div>
+              <div class="object-name">{{ element.elementLabel }}<span v-if="element.targetLabel"> · {{ element.targetLabel }}</span></div>
             </div>
             <div class="handler">
               <i-icon-park-outline:play-one class="handler-btn" v-tooltip="'预览'" @click.stop="previewAnimation(element)" />
@@ -413,11 +427,13 @@ const animationSequence = computed<SequenceAnimation[]>(() => {
       elType: groupId ? '组合' : ELEMENT_TYPE_ZH[element!.type],
       elementLabel: elementDisplayLabel(element, groupId),
       animationEffect: getAnimationEffectLabel(animation.effect, animation.type),
-      targetLabel: animation.target?.characterRange
-        ? `字符 ${animation.target.characterRange.start + 1}–${animation.target.characterRange.end + 1}`
-        : animation.target?.paragraphRange
-          ? `段落 ${animation.target.paragraphRange.start + 1}–${animation.target.paragraphRange.end + 1}`
-          : animation.target?.paragraphIndex === undefined ? '' : `段落 ${animation.target.paragraphIndex + 1}`,
+      targetLabel: animation.target?.widgetPart
+        ? `内部：${animation.target.widgetPart}`
+        : animation.target?.characterRange
+          ? `字符 ${animation.target.characterRange.start + 1}–${animation.target.characterRange.end + 1}`
+          : animation.target?.paragraphRange
+            ? `段落 ${animation.target.paragraphRange.start + 1}–${animation.target.paragraphRange.end + 1}`
+            : animation.target?.paragraphIndex === undefined ? '' : `段落 ${animation.target.paragraphIndex + 1}`,
       directionLabel: getAnimationDirectionLabel(animation),
       triggerLabel,
     })
@@ -426,6 +442,8 @@ const animationSequence = computed<SequenceAnimation[]>(() => {
 })
 
 const selectedAnimation = computed(() => animationSequence.value.find(animation => animation.id === activeAnimationId.value))
+const selectedWidgetAnimation = computed(() => !!selectedAnimation.value && currentSlide.value.elements.some(element =>
+  element.id === selectedAnimation.value!.elId && element.type === 'widget' && !selectedAnimation.value!.target?.groupId))
 const selectedAnimationIndex = computed(() => animationSequence.value.findIndex(animation => animation.id === activeAnimationId.value))
 const animationStartOptions = computed(() => selectedAnimationIndex.value === 0
   ? [
@@ -553,6 +571,15 @@ const updateAnimationProps = (id: string, props: Partial<PPTAnimation>) => {
   addHistorySnapshot()
 }
 
+const updateWidgetPart = (animation: PPTAnimation | undefined, value: string) => {
+  if (!animation) return
+  const widgetPart = value.trim()
+  if ((animation.target?.widgetPart || '') === widgetPart) return
+  updateAnimationProps(animation.id, {
+    target: { ...animation.target, elementId: animation.elId, widgetPart: widgetPart || undefined },
+  })
+}
+
 const updateElementAnimationDuration = (id: string, duration: number) => {
   if (duration < 100 || duration > 10000) return
   updateAnimationProps(id, { duration })
@@ -659,6 +686,21 @@ $motionColor: #6f7fc6;
   display: flex;
   flex-direction: column;
   overflow-x: hidden;
+}
+.widget-part-input {
+  min-width: 0;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid #d9d9d9;
+  border-radius: 4px;
+  font: inherit;
+}
+.widget-part-hint {
+  margin: 0 0 8px;
+  color: #666;
+  font-size: 12px;
+  line-height: 1.5;
 }
 .element-animation {
   height: 32px;

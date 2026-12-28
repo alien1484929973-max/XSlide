@@ -165,6 +165,12 @@ export const resolveDomAnimationTargets = (
   root: HTMLElement,
   target?: TimelineTarget,
 ): DomAnimationTargets => {
+  if (target?.widgetPart) {
+    const elements = Array.from(root.querySelectorAll<HTMLElement>('[data-pptist-widget-part]'))
+      .filter(element => element.namespaceURI === 'http://www.w3.org/1999/xhtml' &&
+        element.getAttribute('data-pptist-widget-part') === target.widgetPart)
+    return { elements, cleanup: () => undefined }
+  }
   if (!target?.paragraphRange && target?.paragraphIndex === undefined && !target?.characterRange) {
     return { elements: [root], cleanup: () => undefined }
   }

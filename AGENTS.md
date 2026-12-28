@@ -10,6 +10,8 @@
 3. 确认修改属于编辑器 `src/`、领域核心 `packages/presentation-core`、正式播放器
    `packages/presentation-player`、后端 `backend/` 中的哪一层。
 4. 复杂修改先列出验证计划；不要修改生成目录来掩盖源码问题。
+5. 涉及课堂嵌入或教师通过课件控制课堂时，先读
+   [`docs/classroom-presentation-review.md`](docs/classroom-presentation-review.md)，核对宿主契约和固定版本。
 
 ## 不可破坏的边界
 
@@ -24,6 +26,8 @@
   `presentationMorphKeyForCopy()`，不要复制自制规则。
 - 动画触发和步骤由 core 编译。首动画与转场、滚轮抢占等语义不得在 UI 层另行实现。
 - 云端保存使用 revision 乐观锁；不得绕过冲突处理或把运行时密钥写入仓库。
+- 课堂阶段、师生权限和学习成果由课堂宿主负责；播放器保持框架无关，不硬编码课程或平台规则。
+  区分文稿、播放游标、组件运行时状态与课堂正式数据，不将重建播放画面当成重新执行课堂操作。
 
 ## 文件与生成产物
 

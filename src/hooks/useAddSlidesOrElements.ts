@@ -3,7 +3,7 @@ import { nanoid } from 'nanoid'
 import { useSlidesStore, useMainStore } from '@/store'
 import type { PPTElement, Slide } from '@/types/slides'
 import { presentationMorphKeyForCopy } from '@pptist/presentation-core'
-import { createSlideIdMap, createElementIdMap, getElementRange } from '@/utils/element'
+import { createSlideIdMap, createElementIdMap, getElementRange, remapLineConnections, remapWidgetStateKeyForCopy } from '@/utils/element'
 import useHistorySnapshot from '@/hooks/useHistorySnapshot'
 
 export default () => {
@@ -52,6 +52,8 @@ export default () => {
       const oldId = element.id
       const newId = elIdMap[oldId]
       const morphKey = presentationMorphKeyForCopy(element, newId, preserveMorphIdentity)
+      remapWidgetStateKeyForCopy(element, newId, preserveMorphIdentity)
+      remapLineConnections(element, elIdMap)
       element.id = newId
       if (morphKey) element.morphKey = morphKey
       else delete element.morphKey
@@ -79,6 +81,8 @@ export default () => {
         const oldId = element.id
         const newId = elIdMap[oldId]
         const morphKey = presentationMorphKeyForCopy(element, newId, true)
+        remapWidgetStateKeyForCopy(element, newId, true)
+        remapLineConnections(element, elIdMap)
         element.id = newId
         if (morphKey) element.morphKey = morphKey
         else delete element.morphKey

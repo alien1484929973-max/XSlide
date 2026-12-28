@@ -74,6 +74,12 @@ export interface PlayerChartElementData {
   series: number[][]
 }
 
+/** An editor connection from a line endpoint to the edge of a shape. */
+export interface PlayerLineBinding {
+  elementId: string
+  anchor: 'top' | 'right' | 'bottom' | 'left'
+}
+
 /**
  * Structural representation of a PPTist element. Built-in renderers understand
  * text, image, shape, line, table, LaTeX, video and audio fields. Applications
@@ -122,12 +128,15 @@ export interface PlayerElement {
   viewBox?: [number, number]
   path?: string
   pathFormula?: string
+  keypoints?: number[]
   pptxShapeType?: string
   gradient?: PlayerGradient
   pattern?: string
   text?: PlayerShapeText
   start?: [number, number]
   end?: [number, number]
+  startBinding?: PlayerLineBinding
+  endBinding?: PlayerLineBinding
   style?: 'solid' | 'dashed' | 'dotted'
   color?: string
   points?: ['' | 'arrow' | 'dot', '' | 'arrow' | 'dot']
@@ -144,6 +153,8 @@ export interface PlayerElement {
   lineColor?: string
   colWidths?: number[]
   cellMinHeight?: number
+  /** Minimum height of each row; missing entries use cellMinHeight. */
+  rowHeights?: number[]
   theme?: { color: string; rowHeader: boolean; rowFooter: boolean; colHeader: boolean; colFooter: boolean }
   strokeWidth?: number
   autoplay?: boolean
@@ -198,6 +209,7 @@ export interface PlayerTimelineTarget {
   elementId?: string
   groupId?: string
   sourceShapeId?: string
+  widgetPart?: string
   paragraphIndex?: number
   paragraphRange?: { start: number; end: number }
   characterRange?: { start: number; end: number }
@@ -317,6 +329,24 @@ export interface PlayerWidgetScrollOptions {
   intrinsicHeight?: number
 }
 
+/** Runtime state is deliberately separate from the serialized presentation. */
+export interface PlayerWidgetStateStore {
+  get: (stateKey: string) => unknown
+  set: (stateKey: string, value: unknown) => void
+}
+
+export interface PlayerWidgetPlaybackEvent {
+  slideId: string
+  slideIndex: number
+  /** Number of applied or currently starting compiled animation steps. */
+  stepIndex: number
+  stepCount: number
+  /** Restore the visual state immediately, or start a new step animation. */
+  reason: 'restore' | 'advance'
+  /** IDs in the step being started; empty when restoring a cursor. */
+  animationIds: readonly string[]
+}
+
 export interface PlayerWidgetRendererContext extends ElementRendererContext {
   widgetId: string
   widgetVersion?: string
@@ -327,6 +357,12 @@ export interface PlayerWidgetRendererContext extends ElementRendererContext {
   scrollbar: PlayerWidgetScrollbar
   viewport: HTMLElement
   content: HTMLElement
+  /** Read the latest runtime value for this widget's stateKey. */
+  getState: <T = unknown>() => T | undefined
+  /** Save at the time of interaction; writes after the widget leaves the slide are ignored. */
+  setState: (value: unknown) => void
+  /** Immediately receives the restored cursor, then each step as it starts. */
+  onPlaybackChange: (listener: (event: PlayerWidgetPlaybackEvent) => void) => () => void
 }
 
 export interface PresentationWidgetDefinition {
@@ -352,6 +388,8 @@ export interface PlayerWidgetOccurrence {
   interactive: boolean
   reveal: 'slide' | 'animation'
   animationId?: string
+  /** Names that the widget must expose synchronously for its internal animations. */
+  animationParts: string[]
 }
 
 export interface PlayerWidgetRequirement {
@@ -361,7 +399,7 @@ export interface PlayerWidgetRequirement {
 }
 
 export interface PlayerWidgetIssue {
-  code: 'missing-widget-id' | 'missing-widget' | 'version-mismatch'
+  code: 'missing-widget-id' | 'missing-widget' | 'version-mismatch' | 'missing-animation-part'
   severity: 'warning' | 'blocking'
   widgetId?: string
   requestedVersion?: string
@@ -446,6 +484,8 @@ export interface PlayerOptions {
   renderers?: Record<string, PlayerElementRenderer>
   /** Framework-neutral registry for native same-page widgets stored as type="widget" elements. */
   widgets?: PresentationWidgetRegistry
+  /** Optional synchronous host store; the default is reset when a new document is loaded. */
+  widgetStateStore?: PlayerWidgetStateStore
   /** PPTist text is HTML. Supply a sanitizer when documents are not trusted. */
   sanitizeHtml?: (html: string) => string
   /** Resolve relative media URLs against the JSON document's original location. */

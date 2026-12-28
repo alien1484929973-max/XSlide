@@ -2,20 +2,20 @@
 
 PPTist 的框架无关浏览器播放器。运行时只使用普通 DOM、TypeScript、Web Animations API 和内置的 ECharts SVG 图表适配层，不依赖 Vue，也不需要 iframe。
 
-当前版本：`0.2.1`。该稳定版在 PPTist 自身的桌面放映、演讲者视图、观众窗口和移动播放路径中实际调用；编辑器也从包的 `exports` 加载构建后的 `dist`，不再使用旧 Vue 播放回退。
+当前仓库版本：`0.3.0`（待发布）。PPTist 自身的桌面放映、演讲者视图、观众窗口和移动播放路径使用该播放器；编辑器从包的 `exports` 加载构建后的 `dist`。
 
 ## 安装
 
-从 npm 官方注册表安装：
+发布到 npm 后可从官方注册表安装：
 
 ```bash
-npm install pptist-presentation-player@0.2.1
+npm install pptist-presentation-player@0.3.0
 ```
 
-也可以从官网下载离线包，校验 `SHA256SUMS.txt` 后从本地安装：
+构建并部署离线包后，也可校验 `SHA256SUMS.txt` 并从本地安装：
 
 ```bash
-npm install ./pptist-presentation-player-0.2.1.tgz
+npm install ./pptist-presentation-player-0.3.0.tgz
 ```
 
 ## 使用
@@ -71,7 +71,10 @@ const playerFromFile = createPresentationPlayer(container, documentFromFile)
 
 ## 文稿和兼容性
 
-播放器直接读取 PPTist 文稿 schema，接受无 `schemaVersion` 的旧数据、版本 1、版本 2、版本 3 和当前版本 4。未来未知版本会明确报错，避免静默错误渲染。可在加载前调用：
+播放器直接读取 PPTist 文稿 schema，接受无 `schemaVersion` 的旧数据以及版本 1 至当前版本 5。未来未知版本会明确报错，避免静默错误渲染。可在加载前调用：
+
+表格支持可选的逐行最小高度 `rowHeights`；旧表格回退到 `cellMinHeight`。线条的可选
+形状绑定供编辑器使用，播放器校验绑定并渲染已保存的几何坐标。
 
 ```ts
 import {
@@ -82,6 +85,8 @@ import {
 const document = assertPlayerDocument(JSON.parse(source))
 const report = analyzePresentationCompatibility(document)
 ```
+
+未注册或版本不兼容的 widget 若有 `poster`，播放器会在宿主资源策略允许时显示静态海报，并保留 `onWidgetIssue` 的阻塞诊断。海报只用于预览，不挂载业务实现，也不使需求检查变为兼容；正常注册的组件不加载回退海报。资源策略拒绝的海报不会加载。
 
 ## 链接媒体与可移植性
 
@@ -154,6 +159,10 @@ createPresentationPlayer(container, document, { widgets, wheel: true })
 ```
 
 `inspectPresentationRequirements()` 按自动 ID 汇总组件；occurrence 会返回友好名称、页码、元素 ID、位置、尺寸、滚动/滚动条/边界策略和出现动画。编辑器新建组件默认 `eager + fit + contain + hidden`：页面载入即挂载，内容受元素宽高限制，组件区域内的滚轮不触发翻页。插入时可开启 `document` 长页面滚动、显示滚动条和边界 `handoff`；鼠标移出组件区域后播放器照常翻页。`internal`、版本约束和 `onReveal` 等高级字段继续兼容外部生成器和已有文稿。
+
+网页组件可使用整体动画，也可在编辑器动画的“内部目标”中填写部件名称。宿主应在 `render` 返回前同步创建带有对应 `data-pptist-widget-part` 属性的稳定 HTML 节点；`inspectPresentationRequirements()` 的 occurrence 中 `animationParts` 列出所需名称。播放器按同一时间线控制部件，未找到时通过 `onWidgetIssue` 报告 `missing-animation-part`，不会误操作组件整体。使用部件动画时，即便配置了 `onReveal` 也会提前挂载，以设置初始隐藏状态。Canvas、Shadow DOM、跨源 iframe 和异步创建的内部节点需由宿主提供稳定 HTML 容器；任意自定义关键帧不由编辑器生成。普通 PPTX 中组件会静态化，网页文稿保存在 PPTX 内供播放器读取。
+
+组件可在 `render` 中用 `getState()` / `setState(value)` 按 `stateKey` 读写交互状态，并通过 `onPlaybackChange` 接收动画步骤开始或游标恢复通知，自行实现 Canvas、SVG 等内部动画。后退和跳步会重建组件；默认运行时状态跨页保留，但加载新文稿或销毁播放器后重置。需要跨实例保存时，可传入同步 `widgetStateStore`；宿主负责隔离、序列化和同步。动画游标不会回滚业务状态，组件须在交互发生时保存并在恢复通知时重建画面。详细示例和边界见仓库的 `docs/presentation-player-usage.md`。
 
 ## 不可信内容与外部资源
 

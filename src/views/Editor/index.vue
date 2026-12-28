@@ -12,7 +12,8 @@
           :style="{ height: `${remarkHeight}px` }"
         />
       </div>
-      <Toolbar class="layout-content-right" />
+      <Toolbar v-if="!showAIWorkspace" class="layout-content-right" />
+      <AIWorkspacePanel v-else class="layout-content-right" />
     </div>
   </div>
 
@@ -47,7 +48,7 @@
 </template>
 
 <script lang="ts" setup>
-import { ref } from 'vue'
+import { defineAsyncComponent, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useMainStore } from '@/store'
 import useGlobalHotkey from '@/hooks/useGlobalHotkey'
@@ -71,6 +72,8 @@ import ImageLibPanel from './ImageLibPanel.vue'
 import AIPPTDialog from './AIPPTDialog.vue'
 import Modal from '@/components/Modal.vue'
 
+const AIWorkspacePanel = defineAsyncComponent(() => import('./AIWorkspacePanel.vue'))
+
 const mainStore = useMainStore()
 const {
   dialogForExport,
@@ -81,6 +84,7 @@ const {
   showMarkupPanel,
   showImageLibPanel,
   showAIPPTDialog,
+  showAIWorkspace,
 } = storeToRefs(mainStore)
 
 const closeExportDialog = () => mainStore.setDialogForExport('')
@@ -109,7 +113,8 @@ usePasteEvent()
   flex-shrink: 0;
 }
 .layout-content-center {
-  width: calc(100% - 160px - 260px);
+  flex: 1;
+  min-width: 0;
 
   .center-top {
     height: 40px;

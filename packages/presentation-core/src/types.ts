@@ -1,4 +1,4 @@
-export const CURRENT_PRESENTATION_SCHEMA_VERSION = 4 as const
+export const CURRENT_PRESENTATION_SCHEMA_VERSION = 5 as const
 
 export type PptxMorphMode = 'byObject' | 'byWord' | 'byChar'
 
@@ -39,6 +39,8 @@ export interface TimelineTarget {
   elementId?: string
   groupId?: string
   sourceShapeId?: string
+  /** Stable name of a DOM part exposed by a registered widget. */
+  widgetPart?: string
   paragraphIndex?: number
   paragraphRange?: { start: number; end: number }
   characterRange?: { start: number; end: number }

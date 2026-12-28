@@ -79,10 +79,13 @@ import {
   PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH,
   analyzePresentationResources,
   createPresentationPlayer,
+  definePresentationWidget,
   parsePlayerDocument,
   readPlayerDocument,
   type PlayerDocument,
   type PlayerResourceReport,
+  type PlayerWidgetPlaybackEvent,
+  type PlayerWidgetStateStore,
 } from 'pptist-presentation-player'
 
 const source = '{"width":1000,"height":562.5,"slides":[]}'
@@ -90,6 +93,19 @@ const presentation: PlayerDocument = parsePlayerDocument(source)
 const report: PlayerResourceReport = analyzePresentationResources(presentation)
 const pending: Promise<PlayerDocument> = readPlayerDocument(new Blob([source]))
 const player = createPresentationPlayer(document.createElement('div'), source)
+const widgetStateStore: PlayerWidgetStateStore = {
+  get: key => sessionStorage.getItem(key),
+  set: (key, value) => sessionStorage.setItem(key, JSON.stringify(value)),
+}
+const widget = definePresentationWidget({
+  id: 'counter',
+  render({ getState, setState, onPlaybackChange }) {
+    const count = getState<number>() || 0
+    setState(count + 1)
+    onPlaybackChange((event: PlayerWidgetPlaybackEvent) => console.log(event.stepIndex))
+  },
+})
+createPresentationPlayer(document.createElement('div'), source, { widgets: { counter: widget }, widgetStateStore })
 const embeddedPath: 'pptist/presentation.json' = PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH
 void [report, pending, player, embeddedPath]
 `, 'utf8')

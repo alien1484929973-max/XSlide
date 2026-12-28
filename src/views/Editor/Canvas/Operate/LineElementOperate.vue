@@ -118,7 +118,7 @@ const resizeHandlers = computed(() => {
 
 <style lang="scss" scoped>
 .operate-resize-handler.connected {
-  border: 2px solid $themeColor;
+  background-color: $themeColor;
   border-radius: 50%;
 }
 svg {

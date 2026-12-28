@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Window } from 'happy-dom'
-import type { PlayerDocument } from '../src/types'
+import type { PlayerDocument, PlayerWidgetPlaybackEvent, PlayerWidgetRendererContext } from '../src/types'
 
 const installDom = () => {
   const window = new Window({ url: 'https://example.test/' })
@@ -71,6 +71,25 @@ test('standalone DOM package renders all formal element families without Vue', a
   assert.equal((host.querySelector('.pptist-player-text p') as HTMLElement).style.visibility, 'visible')
   player.destroy()
   assert.equal(host.querySelector('.pptist-player-viewport'), null)
+  await window.happyDOM.abort()
+})
+
+test('tables render distinct row heights and fall back for legacy or missing entries', async () => {
+  const { window, host } = installDom()
+  const { createPresentationPlayer } = await import('../src/index')
+  const row = (id: string) => [{ id, text: id, colspan: 1, rowspan: 1 }]
+  const player = createPresentationPlayer(host, {
+    width: 1000, height: 562.5,
+    slides: [{ id: 'one', elements: [
+      { id: 'individual', type: 'table', left: 0, top: 0, width: 200, height: 140, data: [row('a'), row('b'), row('c')], colWidths: [1], cellMinHeight: 30, rowHeights: [80, 40] },
+      { id: 'legacy', type: 'table', left: 250, top: 0, width: 200, height: 60, data: [row('d'), row('e')], colWidths: [1], cellMinHeight: 30 },
+    ] }],
+  })
+  const rows = (id: string) => Array.from(host.querySelectorAll<HTMLElement>(`[data-pptist-element-id="${id}"] tr`))
+  assert.deepEqual(rows('individual').map(row => row.style.height), ['80px', '40px', '30px'])
+  assert.deepEqual(rows('legacy').map(row => row.style.height), ['30px', '30px'])
+  assert.equal((rows('individual')[0].querySelector('.pptist-player-cell-text') as HTMLElement).style.minHeight, '76px')
+  player.destroy()
   await window.happyDOM.abort()
 })
 
@@ -668,6 +687,255 @@ test('widget inspection reports missing implementations and onReveal waits for e
   await player.next()
   await new Promise(resolve => setTimeout(resolve, 0))
   assert.equal(mounts, 1)
+  player.destroy()
+  await window.happyDOM.abort()
+})
+
+test('unavailable widgets show approved static posters without hiding compatibility issues', async () => {
+  const { window, host } = installDom()
+  const { createPresentationPlayer, definePresentationWidget, inspectPresentationRequirements } = await import('../src/index')
+  const document: PlayerDocument = {
+    schemaVersion: 5, width: 1000, height: 562.5,
+    slides: [{ id: 'one', elements: [{
+      id: 'results', type: 'widget', name: '课堂成果', widgetId: 'course-results', widgetVersion: '2.0.0',
+      poster: './results.webp', left: 0, top: 0, width: 400, height: 240,
+    }] }],
+  }
+  const issues: string[] = []
+  const resources: string[] = []
+  let mounts = 0
+  const options = {
+    onWidgetIssue: (issue: { code: string }) => issues.push(issue.code),
+    resolveResourceUrl: (url: string, kind: string) => {
+      resources.push(`${kind}:${url}`)
+      return 'https://example.test/results.webp'
+    },
+  }
+  let player = createPresentationPlayer(host, document, options)
+  const poster = host.querySelector<HTMLImageElement>('.pptist-player-widget-poster')!
+  assert.equal(poster.src, 'https://example.test/results.webp')
+  assert.equal(poster.alt, '课堂成果（静态预览）')
+  assert.equal(poster.style.objectFit, 'contain')
+  assert.equal(host.querySelector('[data-pptist-interactive]'), null)
+  assert.ok(issues.includes('missing-widget'))
+  assert.ok(resources.includes('poster:./results.webp'))
+  assert.equal(inspectPresentationRequirements(document).compatible, false)
+  player.destroy()
+
+  player = createPresentationPlayer(host, document, { ...options, resolveResourceUrl: () => null })
+  assert.equal(host.querySelector('img'), null)
+  player.destroy()
+
+  const definition = (version: string) => definePresentationWidget({ id: 'course-results', version, render() { mounts += 1 } })
+  issues.length = 0
+  player = createPresentationPlayer(host, document, { ...options, widgets: { 'course-results': definition('1.0.0') } })
+  assert.ok(host.querySelector('.pptist-player-widget-poster'))
+  assert.equal(mounts, 0)
+  assert.ok(issues.includes('version-mismatch'))
+  player.destroy()
+
+  resources.length = 0
+  player = createPresentationPlayer(host, document, { ...options, widgets: { 'course-results': definition('2.0.0') } })
+  assert.equal(host.querySelector('.pptist-player-widget-poster'), null)
+  assert.equal(mounts, 1)
+  assert.deepEqual(resources, [])
+  player.destroy()
+  await window.happyDOM.abort()
+})
+
+test('widget whole and internal animations share steps and restore their state on seek', async () => {
+  const { window, host } = installDom()
+  const { createPresentationPlayer, definePresentationWidget, inspectPresentationRequirements } = await import('../src/index')
+  const document: PlayerDocument = {
+    schemaVersion: 5,
+    width: 1000,
+    height: 562.5,
+    slides: [{
+      id: 'one',
+      elements: [{ id: 'widget', type: 'widget', widgetId: 'dashboard', widgetMountPolicy: 'onReveal', left: 0, top: 0, width: 300, height: 150 }],
+      animationTimeline: {
+        version: 1,
+        animations: [
+          { id: 'whole', target: { elementId: 'widget' }, timing: { duration: 0, delay: 0, trigger: 'click' }, effect: { class: 'entrance', canonical: { kind: 'appear', phase: 'entrance' } } },
+          { id: 'title', target: { elementId: 'widget', widgetPart: 'title' }, timing: { duration: 0, delay: 0, trigger: 'click' }, effect: { class: 'entrance', canonical: { kind: 'appear', phase: 'entrance' } } },
+          { id: 'chart', target: { elementId: 'widget', widgetPart: 'chart' }, timing: { duration: 0, delay: 0, trigger: 'withPrevious' }, effect: { class: 'entrance', canonical: { kind: 'appear', phase: 'entrance' } } },
+          { id: 'exit-title', target: { elementId: 'widget', widgetPart: 'title' }, timing: { duration: 0, delay: 0, trigger: 'click' }, effect: { class: 'exit', canonical: { kind: 'appear', phase: 'exit' } } },
+          { id: 'reenter-title', target: { elementId: 'widget', widgetPart: 'title' }, timing: { duration: 0, delay: 0, trigger: 'click' }, effect: { class: 'entrance', canonical: { kind: 'appear', phase: 'entrance' } } },
+        ],
+      },
+    }],
+  }
+  let mounts = 0
+  let cleanups = 0
+  const widgets = {
+    dashboard: definePresentationWidget({
+      id: 'dashboard',
+      render({ content, onCleanup }) {
+        mounts += 1
+        for (const name of ['title', 'chart']) {
+          const part = content.ownerDocument.createElement('div')
+          part.dataset.pptistWidgetPart = name
+          part.textContent = name
+          content.appendChild(part)
+        }
+        onCleanup(() => cleanups += 1)
+      },
+    }),
+  }
+  const occurrence = inspectPresentationRequirements(document, widgets).requirements[0].occurrences[0]
+  assert.deepEqual(occurrence.animationParts, ['title', 'chart'])
+  assert.equal(occurrence.animationId, 'whole')
+  const player = createPresentationPlayer(host, document, { widgets })
+  const part = (name: string) => host.querySelector<HTMLElement>(`[data-pptist-widget-part="${name}"]`)!
+  assert.equal(mounts, 1)
+  assert.equal((host.querySelector('[data-pptist-element-id="widget"]') as HTMLElement).style.visibility, 'hidden')
+  assert.equal(part('title').style.visibility, 'hidden')
+  assert.equal(part('chart').style.visibility, 'hidden')
+  await player.next()
+  assert.equal((host.querySelector('[data-pptist-element-id="widget"]') as HTMLElement).style.visibility, 'visible')
+  assert.equal(part('title').style.visibility, 'hidden')
+  await player.next()
+  assert.equal(part('title').style.visibility, 'visible')
+  assert.equal(part('chart').style.visibility, 'visible')
+  await player.previous()
+  assert.equal(part('title').style.visibility, 'hidden')
+  assert.equal(part('chart').style.visibility, 'hidden')
+  player.goToStep(0, 2)
+  assert.equal(part('title').style.visibility, 'visible')
+  assert.equal(part('chart').style.visibility, 'visible')
+  await player.next()
+  assert.equal(part('title').style.visibility, 'hidden')
+  assert.equal(part('chart').style.visibility, 'visible')
+  player.destroy()
+  assert.equal(cleanups, mounts)
+  await window.happyDOM.abort()
+})
+
+test('widget business state survives navigation but ignores stale writes and resets on document load', async () => {
+  const { window, host } = installDom()
+  const { createPresentationPlayer, definePresentationWidget } = await import('../src/index')
+  const contexts: PlayerWidgetRendererContext[] = []
+  const notifications: Array<{ mount: number; event: PlayerWidgetPlaybackEvent }> = []
+  const widget = (id: string) => ({ id, type: 'widget', widgetId: 'counter', widgetStateKey: 'shared', left: 0, top: 0, width: 100, height: 100 })
+  const document: PlayerDocument = {
+    width: 1000, height: 562.5,
+    slides: [
+      {
+        id: 'one', elements: [widget('first')],
+        animationTimeline: { version: 1, animations: [{
+          id: 'show', target: { elementId: 'first' },
+          timing: { duration: 0, delay: 0, trigger: 'click' },
+          effect: { class: 'entrance', canonical: { kind: 'appear', phase: 'entrance' } },
+        }] },
+      },
+      { id: 'two', elements: [widget('second')], transition: { type: 'none', duration: 0 } },
+    ],
+  }
+  const widgets = { counter: definePresentationWidget({
+    id: 'counter',
+    render(context) {
+      const mount = contexts.push(context) - 1
+      context.onPlaybackChange(event => notifications.push({ mount, event }))
+      context.onCleanup(() => context.setState(999))
+    },
+  }) }
+  const player = createPresentationPlayer(host, document, { widgets })
+  const first = contexts[0]
+  assert.equal(first.getState(), undefined)
+  first.setState({ count: 3 })
+  await player.next()
+  assert.deepEqual(notifications.map(item => [item.mount, item.event.reason, item.event.stepIndex, item.event.animationIds]), [
+    [0, 'restore', 0, []], [0, 'advance', 1, ['show']],
+  ])
+  await player.previous()
+  assert.deepEqual(contexts[1].getState(), { count: 3 })
+  assert.equal(notifications.at(-1)?.event.reason, 'restore')
+  assert.equal(notifications.at(-1)?.event.stepIndex, 0)
+  first.setState({ count: -1 })
+  player.goToStep(0, 1)
+  assert.deepEqual(contexts[2].getState(), { count: 3 })
+  assert.equal(notifications.at(-1)?.event.stepIndex, 1)
+  player.goTo(1)
+  assert.deepEqual(contexts[3].getState(), { count: 3 })
+  contexts[2].setState({ count: -2 })
+  contexts[3].setState({ count: 4 })
+  player.goToStep(0, 1)
+  assert.deepEqual(contexts[4].getState(), { count: 4 })
+  player.load(document)
+  assert.equal(contexts[5].getState(), undefined)
+  contexts[4].setState({ count: -3 })
+  assert.equal(contexts[5].getState(), undefined)
+  player.destroy()
+  await window.happyDOM.abort()
+})
+
+test('widget playback events report automatic entry steps and external state can outlive a player', async () => {
+  const { window, host } = installDom()
+  const { createPresentationPlayer, definePresentationWidget } = await import('../src/index')
+  const values = new Map<string, unknown>()
+  const events: PlayerWidgetPlaybackEvent[] = []
+  let context: PlayerWidgetRendererContext | undefined
+  const document: PlayerDocument = {
+    width: 1000, height: 562.5,
+    slides: [
+      { id: 'one', elements: [] },
+      {
+        id: 'two', transition: { type: 'none', duration: 0 },
+        elements: [{ id: 'widget', type: 'widget', widgetId: 'demo', widgetStateKey: 'external', left: 0, top: 0, width: 100, height: 100 }],
+        animationTimeline: { version: 1, animations: [
+          { id: 'a', target: { elementId: 'widget' }, timing: { duration: 0, delay: 0, trigger: 'withPrevious' }, effect: { class: 'entrance', canonical: { kind: 'appear', phase: 'entrance' } } },
+          { id: 'b', target: { elementId: 'widget' }, timing: { duration: 0, delay: 0, trigger: 'afterPrevious' }, effect: { class: 'emphasis', canonical: { kind: 'pulse', phase: 'emphasis' } } },
+        ] },
+      },
+    ],
+  }
+  const options = {
+    widgetStateStore: { get: (key: string) => values.get(key), set: (key: string, value: unknown) => {
+      values.set(key, value)
+    } },
+    widgets: { demo: definePresentationWidget({ id: 'demo', render(widgetContext) {
+      context = widgetContext
+      widgetContext.onPlaybackChange(event => events.push(event))
+    } }) },
+  }
+  const player = createPresentationPlayer(host, document, options)
+  await player.next()
+  assert.deepEqual(events.map(event => [event.reason, event.stepIndex, event.animationIds]), [
+    ['restore', 0, []], ['advance', 1, ['a']], ['advance', 2, ['b']],
+  ])
+  context!.setState({ selected: 'A' })
+  player.destroy()
+  const restored = createPresentationPlayer(host, document, { ...options, startIndex: 1 })
+  assert.deepEqual(context!.getState(), { selected: 'A' })
+  assert.equal(events.at(-1)?.reason, 'restore')
+  restored.destroy()
+  await window.happyDOM.abort()
+})
+
+test('a missing widget part warns without animating the entire component', async () => {
+  const { window, host } = installDom()
+  const { createPresentationPlayer, definePresentationWidget } = await import('../src/index')
+  const issues: string[] = []
+  const player = createPresentationPlayer(host, {
+    width: 1000, height: 562.5,
+    slides: [{
+      id: 'one',
+      elements: [{ id: 'widget', type: 'widget', widgetId: 'dashboard', left: 0, top: 0, width: 100, height: 100 }],
+      animationTimeline: { version: 1, animations: [{
+        id: 'missing', target: { elementId: 'widget', widgetPart: 'a"]' },
+        timing: { duration: 0, delay: 0, trigger: 'click' },
+        effect: { class: 'entrance', canonical: { kind: 'appear', phase: 'entrance' } },
+      }] },
+    }],
+  }, {
+    widgets: { dashboard: definePresentationWidget({ id: 'dashboard', render() {} }) },
+    onWidgetIssue: issue => issues.push(issue.code),
+  })
+  assert.deepEqual(issues, ['missing-animation-part'])
+  const root = host.querySelector<HTMLElement>('[data-pptist-element-id="widget"]')!
+  assert.notEqual(root.style.visibility, 'hidden')
+  await player.next()
+  assert.notEqual(root.style.visibility, 'hidden')
   player.destroy()
   await window.happyDOM.abort()
 })

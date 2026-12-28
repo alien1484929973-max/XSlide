@@ -14,6 +14,7 @@ import type {
   PresentationWidgetRegistry,
 } from './types'
 import { timelineForSlide } from './timeline'
+import type { WidgetRuntime } from './widgetRuntime'
 
 const majorVersion = (version: string | undefined) => {
   const match = version?.match(/\d+/)
@@ -99,7 +100,10 @@ export const inspectPresentationRequirements = (
       if (element.type !== 'widget') continue
       const widgetId = element.widgetId?.trim() || ''
       const entrance = timeline.animations.find(animation =>
-        animation.target.elementId === element.id && animation.effect.class === 'entrance')
+        animation.target.elementId === element.id && !animation.target.widgetPart && animation.effect.class === 'entrance')
+      const animationParts = Array.from(new Set(timeline.animations
+        .filter(animation => animation.target.elementId === element.id && !!animation.target.widgetPart)
+        .map(animation => animation.target.widgetPart!)))
       const occurrence: PlayerWidgetOccurrence = {
         slideIndex,
         slideId: slide.id,
@@ -119,6 +123,7 @@ export const inspectPresentationRequirements = (
         interactive: element.widgetInteractive !== false,
         reveal: entrance ? 'animation' : 'slide',
         animationId: entrance?.id,
+        animationParts,
       }
       const requirement = requirements.get(widgetId) || {
         widgetId,
@@ -183,11 +188,22 @@ const applyWidgetLayout = (
 export const renderPresentationWidget = (
   context: ElementRendererContext,
   options: Pick<PlayerOptions, 'widgets' | 'onWidgetIssue'>,
+  runtime: WidgetRuntime,
 ) => {
   const { element, container } = context
   const issue = widgetIssue(element, context.slide.id, options.widgets || {})
   if (issue) {
     options.onWidgetIssue?.(issue)
+    const posterUrl = element.poster && context.resolveResourceUrl(element.poster, 'poster')
+    if (posterUrl) {
+      const poster = container.ownerDocument.createElement('img')
+      poster.className = 'pptist-player-widget-poster'
+      poster.src = posterUrl
+      poster.alt = `${element.name || element.widgetId || '网页组件'}（静态预览）`
+      poster.draggable = false
+      Object.assign(poster.style, { display: 'block', width: '100%', height: '100%', objectFit: 'contain' })
+      return poster
+    }
     return undefined
   }
 
@@ -198,6 +214,9 @@ export const renderPresentationWidget = (
   root.dataset.pptistWidget = widgetId
   root.dataset.pptistWidgetStateKey = element.widgetStateKey || element.id
   if (element.widgetInteractive !== false) root.dataset.pptistInteractive = 'true'
+  const animationParts = Array.from(new Set(timelineForSlide(context.slide).animations
+    .filter(animation => animation.target.elementId === element.id && !!animation.target.widgetPart)
+    .map(animation => animation.target.widgetPart!)))
 
   const viewport = container.ownerDocument.createElement('div')
   const content = container.ownerDocument.createElement('div')
@@ -227,16 +246,41 @@ export const renderPresentationWidget = (
       scrollbar,
       viewport,
       content,
+      getState: <T = unknown>() => runtime.stateStore.get(element.widgetStateKey || element.id) as T | undefined,
+      setState: value => {
+        if (runtime.channel.active) runtime.stateStore.set(element.widgetStateKey || element.id, value)
+      },
+      onPlaybackChange: listener => {
+        const unsubscribe = runtime.channel.subscribe(listener)
+        cleanups.push(unsubscribe)
+        return unsubscribe
+      },
       onCleanup: cleanup => cleanups.push(cleanup),
     }
     const rendered = definition.render(widgetContext)
     if (rendered) content.appendChild(rendered)
+    const parts = Array.from(content.querySelectorAll('[data-pptist-widget-part]'))
+    for (const part of animationParts) {
+      if (parts.some(node => node.namespaceURI === 'http://www.w3.org/1999/xhtml' && node.getAttribute('data-pptist-widget-part') === part)) continue
+      options.onWidgetIssue?.({
+        code: 'missing-animation-part',
+        severity: 'warning',
+        widgetId,
+        slideId: context.slide.id,
+        elementId: element.id,
+        message: `Widget "${widgetId}" did not synchronously expose animation part "${part}".`,
+      })
+    }
     mountCleanup = () => {
       for (const cleanup of cleanups.reverse()) cleanup()
     }
   }
 
-  if ((element.widgetMountPolicy || 'eager') === 'onReveal') {
+  // Internal targets must exist before initial visibility is prepared. A
+  // widget that exposes animated parts is mounted eagerly even if its outer
+  // entrance otherwise asks for lazy mounting.
+  const hasAnimatedParts = animationParts.length > 0
+  if ((element.widgetMountPolicy || 'eager') === 'onReveal' && !hasAnimatedParts) {
     const MutationObserverClass = container.ownerDocument.defaultView?.MutationObserver
     if (MutationObserverClass) {
       observer = new MutationObserverClass(() => {

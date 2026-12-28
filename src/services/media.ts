@@ -88,6 +88,7 @@ export const mediaUploadErrorMessage = (error: unknown) => {
   if (error.code === 'media_not_configured') return '请先在“我的文稿 → 媒体中心”绑定API Key'
   if (error.code === 'media_credential_unreadable' || error.code === 'media_credential_rejected') return '媒体中心凭据失效，请重新绑定API Key'
   if (error.code === 'unsupported_media_type') return '暂不支持该媒体格式'
+  if (error.code === 'invalid_image') return '图片无法解码或分辨率过大，请重新选择图片'
   if (error.code === 'media_too_large') return '媒体文件超过允许的大小'
   if (error.code === 'upload_aborted') return '媒体上传已取消'
   if (error.code === 'transient_media_unreadable') return '文稿中的临时媒体已经失效，请重新选择文件或重新导入PPTX'

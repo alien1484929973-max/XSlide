@@ -1,5 +1,6 @@
 import type { Ref } from 'vue'
 import { storeToRefs } from 'pinia'
+import { presentationTableRowHeight } from '@pptist/presentation-core'
 import { useMainStore, useSlidesStore } from '@/store'
 import type { PPTElement, PPTImageElement, PPTLineElement, PPTShapeElement } from '@/types/slides'
 import { OperateResizeHandlers, type AlignmentLineProps, type MultiSelectRange } from '@/types/edit'
@@ -522,19 +523,16 @@ export default (
           }
         }
         if (el.type === 'table') {
-          if (originTableRowHeights?.length) {
+          if (originTableRowHeights?.length && elOriginHeight > 0) {
             const heightRatio = height / elOriginHeight
-            const rowHeights = el.data.map((_, rowIndex) => {
-              const rowHeight = originTableRowHeights[rowIndex] || originTableCellMinHeight
-              return Math.max(originTableCellMinHeight, rowHeight * heightRatio)
-            })
-
             return {
               ...el, left, top, width, height,
-              rowHeights,
+              rowHeights: el.data.map((_, index) => Math.max(
+                originTableCellMinHeight,
+                presentationTableRowHeight(originTableRowHeights, index, originTableCellMinHeight) * heightRatio,
+              )),
             }
           }
-
           let cellMinHeight = originTableCellMinHeight + (height - elOriginHeight) / el.data.length
           cellMinHeight = cellMinHeight < 36 ? 36 : cellMinHeight
 

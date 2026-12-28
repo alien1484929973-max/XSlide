@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { optimizeImageUpload, readSizedUpload } from './image-optimizer.mjs'
 
 const apiBase = process.env.PPTIST_MEDIA_API_BASE || 'https://media.kjxs.site/api'
 const publicBase = process.env.PPTIST_MEDIA_PUBLIC_BASE || 'https://media.kjxs.site'
@@ -128,7 +129,7 @@ export const getMediaSettings = async (pool, userId) => {
   }
 }
 
-const validateApiKey = async apiKey => {
+export const validateMediaApiKey = async apiKey => {
   let response
   try {
     response = await fetch(mediaApiUrl('fs/?json'), {
@@ -161,7 +162,7 @@ export const saveMediaCredential = async (pool, userId, value) => {
     error.status = 400
     throw error
   }
-  await validateApiKey(apiKey)
+  await validateMediaApiKey(apiKey)
   const encrypted = encryptApiKey(apiKey)
   await pool.query(`
     INSERT INTO user_media_credentials (user_id, encrypted_api_key, created_at, updated_at)
@@ -276,8 +277,27 @@ export const uploadDocumentMedia = async ({ req, pool, user, documentId, request
     throw error
   }
 
-  const descriptor = uploadDescriptor(requestUrl, req.headers)
   const mediaPrefix = await ensureMediaPrefix(pool, user, documentId)
+  return uploadRemoteMedia({ req, apiKey, mediaPrefix, requestUrl })
+}
+
+export const uploadRemoteMedia = async ({ req, apiKey, mediaPrefix, requestUrl }) => {
+  let descriptor = uploadDescriptor(requestUrl, req.headers)
+  let body = req
+  let optimization
+  if (descriptor.kind === 'image' || descriptor.kind === 'poster') {
+    const original = await readSizedUpload(req, descriptor.config.maxBytes, descriptor.contentLength)
+    const optimized = await optimizeImageUpload(original)
+    body = optimized.body
+    optimization = optimized.optimization
+    descriptor = {
+      ...descriptor,
+      contentType: optimized.contentType,
+      contentLength: body.length,
+      extension: optimized.extension,
+      storedName: descriptor.storedName.replace(/\.[^.]+$/, `.${optimized.extension}`),
+    }
+  }
   const path = `${mediaPrefix}/${descriptor.config.directory}/${descriptor.storedName}`
   const controller = new AbortController()
   req.once('aborted', () => controller.abort())
@@ -291,9 +311,9 @@ export const uploadDocumentMedia = async ({ req, pool, user, documentId, request
         'Content-Type': descriptor.contentType,
         'Content-Length': String(descriptor.contentLength),
       },
-      body: req,
+      body,
       duplex: 'half',
-      signal: controller.signal,
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]),
     })
   }
   catch (cause) {
@@ -326,6 +346,7 @@ export const uploadDocumentMedia = async ({ req, pool, user, documentId, request
       mimeType: descriptor.contentType,
       extension: descriptor.extension,
       originalName: String(requestUrl.searchParams.get('filename') || descriptor.storedName),
+      ...(optimization ? { optimization } : {}),
     },
   }
 }

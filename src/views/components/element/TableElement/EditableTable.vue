@@ -119,7 +119,7 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
-  (event: 'change', payload: TableCell[][], options?: { ignore?: boolean }): void
+  (event: 'change', payload: TableCell[][], options?: { ignore?: boolean, rowHeights?: number[], colWidths?: number[] }): void
   (event: 'changeRowHeights', payload: number[]): void
   (event: 'changeColWidths', payload: number[]): void
   (event: 'changeSelectedCells', payload: string[]): void
@@ -406,13 +406,15 @@ const deleteRow = (rowIndex: number) => {
   }
 
   _tableCells.splice(rowIndex, 1)
-  tableCells.value = _tableCells
-  if (!props.rowHeights) return
+  if (!props.rowHeights) {
+    tableCells.value = _tableCells
+    return
+  }
 
   const _rowHeights = [...rowSizeList.value]
   _rowHeights.splice(rowIndex, 1)
   rowSizeList.value = _rowHeights
-  emit('changeRowHeights', _rowHeights)
+  emit('change', _tableCells, { rowHeights: _rowHeights })
 }
 
 // 删除一列
@@ -433,12 +435,12 @@ const deleteCol = (colIndex: number) => {
     }
   }
 
-  tableCells.value = _tableCells.map(item => {
+  const data = _tableCells.map(item => {
     item.splice(colIndex, 1)
     return item
   })
   colSizeList.value.splice(colIndex, 1)
-  emit('changeColWidths', colSizeList.value)
+  emit('change', data, { colWidths: colSizeList.value })
 }
 
 // 插入一行
@@ -456,29 +458,32 @@ const insertRow = (rowIndex: number) => {
   }
 
   _tableCells.splice(rowIndex, 0, rowCells)
-  tableCells.value = _tableCells
-  if (!props.rowHeights) return
+  if (!props.rowHeights) {
+    tableCells.value = _tableCells
+    return
+  }
 
   const _rowHeights = [...rowSizeList.value]
   _rowHeights.splice(rowIndex, 0, props.cellMinHeight)
   rowSizeList.value = _rowHeights
-  emit('changeRowHeights', _rowHeights)
+  emit('change', _tableCells, { rowHeights: _rowHeights })
 }
 
 // 插入一列
 const insertCol = (colIndex: number) => {
-  tableCells.value = tableCells.value.map(item => {
+  const data = tableCells.value.map(item => {
     const cell = {
       colspan: 1,
       rowspan: 1,
       text: '',
       id: nanoid(10),
     }
-    item.splice(colIndex, 0, cell)
-    return item
+    const row = [...item]
+    row.splice(colIndex, 0, cell)
+    return row
   })
   colSizeList.value.splice(colIndex, 0, 100)
-  emit('changeColWidths', colSizeList.value)
+  emit('change', data, { colWidths: colSizeList.value })
 }
 
 // 填充指定的行/列数
@@ -515,14 +520,18 @@ const fillTable = (rowCount: number, colCount: number) => {
       return [...item, ...cells]
     })
     colSizeList.value = [...colSizeList.value, ...new Array(colCount).fill(100)]
-    emit('changeColWidths', colSizeList.value)
   }
 
   if (rowCount && props.rowHeights) {
     rowSizeList.value = _rowHeights
-    emit('changeRowHeights', _rowHeights)
   }
-  tableCells.value = _tableCells
+  if (rowCount && props.rowHeights || colCount) {
+    emit('change', _tableCells, {
+      rowHeights: rowCount && props.rowHeights ? _rowHeights : undefined,
+      colWidths: colCount ? colSizeList.value : undefined,
+    })
+  }
+  else tableCells.value = _tableCells
 }
 
 // 合并单元格

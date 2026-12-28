@@ -7,6 +7,14 @@ export interface MediaAsset {
   mimeType: string
   extension: string
   originalName: string
+  optimization?: {
+    converted: boolean
+    reason?: string
+    originalSize: number
+    size: number
+    width: number
+    height: number
+  }
 }
 
 export interface MediaUploadProgress {

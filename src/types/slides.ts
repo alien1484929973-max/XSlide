@@ -28,6 +28,25 @@ export const enum ShapePathFormulasKeys {
   INDICATOR = 'indicator',
   DONUT = 'donut',
   DIAGSTRIPE = 'diagStripe',
+  ARROW_UP = 'arrowUp',
+  ARROW_DOWN = 'arrowDown',
+  ARROW_LEFT = 'arrowLeft',
+  ARROW_RIGHT = 'arrowRight',
+  ARROW_UP_DOWN = 'arrowUpDown',
+  ARROW_LEFT_RIGHT = 'arrowLeftRight',
+  CHEVRON_RIGHT = 'chevronRight',
+  CHEVRON_LEFT = 'chevronLeft',
+  PENTAGON_RIGHT = 'pentagonRight',
+  PENTAGON_LEFT = 'pentagonLeft',
+  DART_RIGHT = 'dartRight',
+  DART_LEFT = 'dartLeft',
+  STAR_4 = 'star4',
+  STAR_5 = 'star5',
+  STAR_6 = 'star6',
+  STAR_8 = 'star8',
+  HEXAGON = 'hexagon',
+  HEXAGON_VERTICAL = 'hexagonVertical',
+  OCTAGON = 'octagon',
   RIGHT_ARROW = 'rightArrow',
   LEFT_ARROW = 'leftArrow',
   UP_ARROW = 'upArrow',
@@ -417,6 +436,13 @@ export interface PPTShapeElement extends PPTBaseElement {
 export type LinePoint = '' | 'arrow' | 'dot' 
 export type Broken2LineDirection = 'horizontal' | 'vertical'
 
+export type LineConnectionAnchor = 'top' | 'right' | 'bottom' | 'left'
+
+export interface LineBinding {
+  elementId: string
+  anchor: LineConnectionAnchor
+}
+
 /**
  * 线条元素
  * 
@@ -448,6 +474,8 @@ export interface PPTLineElement extends Omit<PPTBaseElement, 'height' | 'rotate'
   type: 'line'
   start: [number, number]
   end: [number, number]
+  startBinding?: LineBinding
+  endBinding?: LineBinding
   style: LineStyleType
   color: string
   points: [LinePoint, LinePoint]
@@ -596,6 +624,8 @@ export interface TableTheme {
  * colWidths: 列宽数组，如[0.3, 0.5, 0.2]表示三列宽度分别占总宽度的30%, 50%, 20%
  * 
  * cellMinHeight: 单元格最小高度
+ *
+ * rowHeights?: 各行最小高度；缺省时每行使用 cellMinHeight
  * 
  * data: 表格数据
  */
@@ -605,6 +635,7 @@ export interface PPTTableElement extends PPTBaseElement {
   theme?: TableTheme
   colWidths: number[]
   cellMinHeight: number
+  rowHeights?: number[]
   data: TableCell[][]
 }
 

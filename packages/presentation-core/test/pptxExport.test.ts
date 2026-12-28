@@ -157,3 +157,20 @@ test('PPTX export compatibility reports widgets and unsupported effects instead 
   assert.equal(report.counts.flattened, 1)
   assert.equal(report.counts.unsupported, 1)
 })
+
+test('widget part animations are reported and never written as whole-widget PPTX timing', () => {
+  const timeline = {
+    version: 1 as const,
+    animations: [{
+      id: 'part',
+      target: { elementId: 'widget', widgetPart: 'title' },
+      timing: { duration: 300, delay: 0, trigger: 'click' as const },
+      effect: { class: 'entrance' as const, canonical: { kind: 'fade' as const, phase: 'entrance' as const } },
+    }],
+  }
+  const report = analyzePptxExportCompatibility([{
+    id: 'slide-one', elements: [{ id: 'widget', type: 'widget' }], animationTimeline: timeline,
+  }])
+  assert.equal(report.counts.unsupported, 1)
+  assert.equal(writePptxTiming(timeline, { widget: '7' }), '')
+})

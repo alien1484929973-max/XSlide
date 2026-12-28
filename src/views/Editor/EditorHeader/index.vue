@@ -110,6 +110,9 @@
       <div class="menu-item" v-tooltip="'AI生成PPT'" @click="openAIPPTDialog(); mainMenuVisible = false">
         <span class="text ai">AI</span>
       </div>
+      <div class="menu-item ai-workspace-toggle" :class="{ active: showAIWorkspace }" v-tooltip="'AI 创作与直接修改'" @click="mainStore.setAIWorkspaceState(!showAIWorkspace)">
+        <i-icon-park-outline:magic class="icon" /><span class="workspace-label">AI 创作</span>
+      </div>
       <div class="menu-item" v-tooltip="'导出'" @click="setDialogForExport('pptx')">
         <i-icon-park-outline:download class="icon" />
       </div>
@@ -156,6 +159,7 @@ const mainStore = useMainStore()
 const slidesStore = useSlidesStore()
 const documentsStore = useDocumentsStore()
 const { title } = storeToRefs(slidesStore)
+const { showAIWorkspace } = storeToRefs(mainStore)
 const { saveLabel, saveStatus, dirty, lastSavedAt } = storeToRefs(documentsStore)
 const { enterScreening, enterScreeningFromStart } = useScreening()
 const { importSpecificFile, importPPTXFile, importJSON, exporting } = useImport()
@@ -256,6 +260,13 @@ const manualSave = async () => {
 }
 .cloud-library {
   padding: 0 7px;
+}
+.ai-workspace-toggle {
+  color: $themeColor;
+  gap: 4px;
+  &.active { background: #eef2ff; }
+  .workspace-label { font-size: 12px; }
+  .icon { color: $themeColor; }
 }
 .save-state {
   min-width: 48px;

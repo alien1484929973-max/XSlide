@@ -89,7 +89,57 @@ test('schema validation accepts legacy/current documents and rejects future vers
   assert.equal(assertPlayerDocument({ ...base, schemaVersion: 2 }).schemaVersion, 2)
   assert.equal(assertPlayerDocument({ ...base, schemaVersion: 3 }).schemaVersion, 3)
   assert.equal(assertPlayerDocument({ ...base, schemaVersion: 4 }).schemaVersion, 4)
+  assert.equal(assertPlayerDocument({ ...base, schemaVersion: 5 }).schemaVersion, 5)
   assert.throws(() => assertPlayerDocument({ ...base, schemaVersion: 99 }), /Unsupported presentation schema version/)
+})
+
+test('schema validates optional table row heights', () => {
+  const table = { id: 'table', type: 'table', left: 0, top: 0, width: 100, height: 100, cellMinHeight: 30, data: [[], []] }
+  const document = { width: 1000, height: 562.5, slides: [{ id: 'one', elements: [table] }] }
+  assert.doesNotThrow(() => assertPlayerDocument(document))
+  assert.doesNotThrow(() => assertPlayerDocument({ ...document, slides: [{ id: 'one', elements: [{ ...table, rowHeights: [80, 30] }] }] }))
+  for (const heights of [[40, 0], [40, -1], [40, 'large'], [40, Infinity], null]) {
+    assert.throws(() => assertPlayerDocument({ ...document, slides: [{ id: 'one', elements: [{ ...table, rowHeights: heights }] }] }), /invalid row heights/)
+  }
+})
+
+test('schema accepts legacy lines and validates optional shape connections', () => {
+  const shape = { id: 'shape', type: 'shape', left: 0, top: 0, width: 100, height: 100 }
+  const line = { id: 'line', type: 'line', left: 100, top: 50, width: 2, start: [0, 0], end: [100, 0] }
+  const doc = (binding?: unknown) => ({
+    width: 1000, height: 562.5,
+    slides: [{ id: 'one', elements: [shape, binding === undefined ? line : { ...line, startBinding: binding }] }],
+  })
+  assert.doesNotThrow(() => assertPlayerDocument(doc()))
+  assert.doesNotThrow(() => assertPlayerDocument(doc({ elementId: 'shape', anchor: 'right' })))
+  for (const binding of [null, {}, { elementId: 'shape', anchor: 'center' }, { elementId: 'missing', anchor: 'left' }]) {
+    assert.throws(() => assertPlayerDocument(doc(binding)), /invalid connection/)
+  }
+})
+
+test('schema validates widget animation parts and rejects mismatched targets', () => {
+  const document = {
+    width: 1000, height: 562.5,
+    slides: [{
+      id: 'one',
+      elements: [{ id: 'widget', type: 'widget', left: 0, top: 0, width: 10, height: 10 }],
+      animationTimeline: { version: 1, animations: [{ id: 'a', target: { elementId: 'widget', widgetPart: 'title' } }] },
+    }],
+  }
+  assert.doesNotThrow(() => assertPlayerDocument(document))
+  document.slides[0].animationTimeline.animations[0].target.widgetPart = ' '
+  assert.throws(() => assertPlayerDocument(document), /invalid widget part target/)
+  document.slides[0].animationTimeline.animations[0].target = { elementId: 'missing', widgetPart: 'title' }
+  assert.throws(() => assertPlayerDocument(document), /invalid widget part target/)
+  const legacy = {
+    ...document,
+    slides: [{
+      id: 'one',
+      elements: [{ id: 'widget', type: 'widget', left: 0, top: 0, width: 10, height: 10 }],
+      animations: [{ id: 'a', elId: 'widget', target: { widgetPart: 'title' } }],
+    }],
+  }
+  assert.doesNotThrow(() => assertPlayerDocument(legacy))
 })
 
 test('JSON text, File-like inputs, and parsed objects share one schema gate', async () => {

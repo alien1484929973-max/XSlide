@@ -221,11 +221,11 @@ export const useDocumentsStore = defineStore('documents', {
       }
     },
 
-    async createDocument(title = '未命名演示文稿') {
+    async createDocument(title = '未命名演示文稿', initialContent?: ReturnType<typeof createBlankPresentation>) {
       if (!this.canLeaveCurrentDocument()) return false
       this.loading = true
       try {
-        const content = createBlankPresentation(title)
+        const content = initialContent || createBlankPresentation(title)
         const { document } = await cloudApi.createDocument(title, content)
         await this.applyCloudDocument(document)
         return true

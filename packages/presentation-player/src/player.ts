@@ -37,6 +37,7 @@ import type {
   PresentationPlayer,
 } from './types'
 import { resolvePlayerWheelIntent } from './interaction'
+import { createWidgetStateStore, WidgetPlaybackChannel } from './widgetRuntime'
 
 const PLAYER_STYLE_ID = 'pptist-presentation-player-styles'
 const INTERACTIVE_SELECTOR = 'a,button,input,select,textarea,[contenteditable="true"],video,audio,.pptist-player-link,[data-pptist-no-advance],[data-pptist-interactive]'
@@ -105,6 +106,7 @@ type PlayablePlayerSlide = PlayerSlide & {
 }
 
 const hasScopedTarget = (animation: TimelineAnimation) => !!(
+  animation.target.widgetPart ||
   animation.target.paragraphRange ||
   animation.target.characterRange ||
   animation.target.paragraphIndex !== undefined
@@ -206,6 +208,8 @@ export class DomPresentationPlayer implements PresentationPlayer {
   private slideTransitionGeneration = 0
   private renderGeneration = 0
   private activeLayer?: HTMLElement
+  private activeWidgetChannel?: WidgetPlaybackChannel
+  private widgetStateStore = createWidgetStateStore()
   private readonly addedHostClass: boolean
   private readonly originalTabIndex: string | null
   private readonly resizeObserver?: ResizeObserver
@@ -262,6 +266,7 @@ export class DomPresentationPlayer implements PresentationPlayer {
     this.interruptPlaybackQueue()
     const presentation = parsePlayerDocument(source)
 
+    this.widgetStateStore = this.options.widgetStateStore || createWidgetStateStore()
     this.presentation = presentation
     const slides: PlayablePlayerSlide[] = presentation.slides.map(slide => ({
       ...slide,
@@ -339,6 +344,8 @@ export class DomPresentationPlayer implements PresentationPlayer {
     this.destroyed = true
     this.playbackGeneration += 1
     this.renderGeneration += 1
+    this.activeWidgetChannel?.deactivate()
+    this.activeWidgetChannel = undefined
     this.cancelSlideTransition()
     this.clearPlaybackState()
     if (this.activeLayer) this.disposeLayer(this.activeLayer)
@@ -383,6 +390,8 @@ export class DomPresentationPlayer implements PresentationPlayer {
     const fromIndex = this.controller.slideIndex
     const action = this.controller.next()
     if (action.type === 'animations') {
+      this.activeWidgetChannel?.advance(action.stepIndex + 1, action.step.animations.map(animation => animation.id))
+      if (generation !== this.playbackGeneration) return this.state
       await Promise.all(action.step.animations.map(animation => this.runAnimation(animation)))
       if (generation !== this.playbackGeneration) return this.state
       this.emitState()
@@ -409,6 +418,8 @@ export class DomPresentationPlayer implements PresentationPlayer {
     entryPlan?: SlideEntryAnimationPlan,
   ) {
     const renderGeneration = ++this.renderGeneration
+    this.activeWidgetChannel?.deactivate()
+    this.activeWidgetChannel = undefined
     this.cancelSlideTransition()
     const toIndex = this.controller.slideIndex
     const shouldTransition = fromIndex !== undefined && fromIndex !== toIndex && !!this.activeLayer
@@ -424,6 +435,18 @@ export class DomPresentationPlayer implements PresentationPlayer {
       this.activeLayer = undefined
       return
     }
+
+    const steps = compileTimeline(slide.animationTimeline)
+    const widgetChannel = new WidgetPlaybackChannel({
+      slideId: slide.id,
+      slideIndex: toIndex,
+      stepIndex: appliedStepCount,
+      stepCount: steps.length,
+      reason: 'restore',
+      animationIds: [],
+    })
+    this.activeWidgetChannel = widgetChannel
+    const widgetRuntime = { channel: widgetChannel, stateStore: this.widgetStateStore }
 
     const layer = this.ownerDocument.createElement('div')
     layer.className = 'pptist-player-slide'
@@ -461,6 +484,7 @@ export class DomPresentationPlayer implements PresentationPlayer {
           this.presentation,
           this.options,
           slideId => this.goToSlideId(slideId),
+          widgetRuntime,
           cleanup => layerCleanups.push(cleanup),
         )
         this.elementNodes.set(element.id, result.root)
@@ -495,6 +519,7 @@ export class DomPresentationPlayer implements PresentationPlayer {
           this.presentation,
           this.options,
           slideId => this.goToSlideId(slideId),
+          widgetRuntime,
           cleanup => layerCleanups.push(cleanup),
         )
         this.elementNodes.set(member.id, result.root)
@@ -511,18 +536,23 @@ export class DomPresentationPlayer implements PresentationPlayer {
       const key = timelineTargetKey(animation.target)
       if (!key || firstTargets.has(key)) continue
       firstTargets.add(key)
-      if (animation.effect.class === 'entrance' && !hasScopedTarget(animation)) {
-        const target = this.targetNode(animation)
-        if (target) target.style.visibility = 'hidden'
+      if (animation.effect.class === 'entrance') {
+        const root = this.targetNode(animation)
+        if (!root) continue
+        if (animation.target.widgetPart) {
+          const targets = resolveDomAnimationTargets(root, animation.target)
+          for (const target of targets.elements) target.style.visibility = 'hidden'
+          this.preparedTargets.set(animation.id, targets)
+        }
+        else if (!hasScopedTarget(animation)) root.style.visibility = 'hidden'
       }
     }
-    const steps = compileTimeline(timeline)
     for (const step of steps.slice(0, appliedStepCount)) {
       for (const animation of step.animations) this.applyFinalState(animation)
     }
     for (const step of steps.slice(appliedStepCount)) {
       for (const animation of step.animations) {
-        if (animation.effect.class !== 'entrance' || !hasScopedTarget(animation)) continue
+        if (animation.effect.class !== 'entrance' || !hasScopedTarget(animation) || animation.target.widgetPart) continue
         const root = this.targetNode(animation)
         if (!root) continue
         const targets = resolveDomAnimationTargets(root, animation.target)
@@ -533,7 +563,9 @@ export class DomPresentationPlayer implements PresentationPlayer {
 
     const runEntryAnimations = async () => {
       if (!entryPlan) return
-      for (const step of entryPlan.steps) {
+      for (const [index, step] of entryPlan.steps.entries()) {
+        if (renderGeneration !== this.renderGeneration) return
+        widgetChannel.advance(index + 1, step.animations.map(animation => animation.id))
         if (renderGeneration !== this.renderGeneration) return
         await Promise.all(step.animations.map(animation => this.runAnimation(animation)))
       }
@@ -879,8 +911,13 @@ export class DomPresentationPlayer implements PresentationPlayer {
     if (!root) return
     const canonical = animation.effect.canonical
     if (!canonical) {
-      if (animation.effect.class === 'entrance') root.style.visibility = 'visible'
-      if (animation.effect.class === 'exit') root.style.visibility = 'hidden'
+      const targets = this.preparedTargets.get(animation.id) || resolveDomAnimationTargets(root, animation.target)
+      this.preparedTargets.delete(animation.id)
+      for (const target of targets.elements) {
+        if (animation.effect.class === 'entrance') target.style.visibility = 'visible'
+        if (animation.effect.class === 'exit') target.style.visibility = 'hidden'
+      }
+      this.cleanupHandlers.push(targets.cleanup)
       return
     }
     const targets = this.preparedTargets.get(animation.id) || resolveDomAnimationTargets(root, animation.target)

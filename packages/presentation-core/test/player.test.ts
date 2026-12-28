@@ -88,6 +88,19 @@ test('timeline compiler keeps simultaneous paragraph targets on the same element
   )
 })
 
+test('timeline compiler keeps widget parts distinct from each other and the whole widget', () => {
+  const scopedTimeline: AnimationTimeline = {
+    version: 1,
+    animations: [
+      { ...animation('whole', 'click'), target: { elementId: 'widget' } },
+      { ...animation('first', 'withPrevious'), target: { elementId: 'widget', widgetPart: 'first' } },
+      { ...animation('second', 'withPrevious'), target: { elementId: 'widget', widgetPart: 'second' } },
+      { ...animation('replace', 'withPrevious'), target: { elementId: 'widget', widgetPart: 'first' } },
+    ],
+  }
+  assert.deepEqual(compileTimeline(scopedTimeline)[0].animations.map(item => item.id), ['whole', 'second', 'replace'])
+})
+
 test('timeline compiler treats a group as one stable animation target', () => {
   const grouped: AnimationTimeline = {
     version: 1,

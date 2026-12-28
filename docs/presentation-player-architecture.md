@@ -33,14 +33,27 @@ Vite 不把它别名到播放器源码；`predev` 和正式 `build` 会先构建
 ## JSON 契约
 
 正式文稿包含 `schemaVersion`、画布尺寸、主题、幻灯片、最后播放页和元素/动画/转场数据。
-当前版本为 4。播放器接受无版本旧文稿、版本 1、版本 2、版本 3 和版本 4；未知未来版本明确报错，避免旧
+当前版本为 5。播放器接受无版本旧文稿及版本 1 至 5；未知未来版本明确报错，避免旧
 播放器静默错误播放。
+
+表格的 `rowHeights` 表达逐行最小高度，缺少时回退到 `cellMinHeight`。线条的可选
+`startBinding` / `endBinding` 是编辑器使用的形状锚点，播放器校验绑定并渲染已保存的
+几何；旧文稿不需要添加这些字段。PowerPoint 原生线条保存静态几何，PPTist 内嵌文稿
+保留编辑器绑定数据。
 
 ## 网页组件边界
 
 `packages/presentation-player` 负责 widget 的位置、动画外壳、挂载时机、滚动条和滚轮仲裁，不能依赖 Vue。编辑器收集友好名称并自动生成持久化的 `widgetId`；宿主通过 `inspectPresentationRequirements()` 找到所有实例后，应优先按精确 `widgetId` 注册真实 Vue、React、Canvas、WebGL 或原生 DOM 实现，友好名称只作为便捷回退。新建元素默认 `eager + fit + contain + hidden`；插入时可选择长页面滚动、显示滚动条以及边界后交给播放器翻页。版本和 `onReveal` 等高级协议字段供外部生成器和兼容旧文稿使用。
 
+整体动画和 `widgetPart` 部件动画共同使用 core 时间线；宿主通过同步创建 `data-pptist-widget-part` HTML 节点公开部件。部件动画需要提前挂载组件来设置初始状态，缺失部件会发出 widget issue，不能影响整个组件。v4 和更早文稿缺少 `widgetPart` 时仍以整个元素为目标。第三方框架维护部件节点的稳定性；Canvas、Shadow DOM 和跨源 iframe 内部不属于该协议。
+
 生命周期为 `prepare -> ready -> entering -> active -> exiting -> suspended/destroyed`。页面转场保留真实旧页面 DOM 到动画结束，不再使用 `cloneNode()`，因此 Canvas 像素、媒体状态、事件监听和框架实例在转场期间不会失活。
+
+组件在交互发生时通过 `getState` / `setState` 按 `stateKey` 读写业务状态；播放器默认使用
+实例内存，`load()` 时重置，也可注入宿主同步 store。退出页仍在转场的旧实例不再能写入，避免
+覆盖新实例。`onPlaybackChange` 在订阅时提供恢复游标，在实际步骤开始时提供步骤和动画 ID；
+跳步、后退及抢占以恢复通知重建，不重放历史业务事件。组件自有动画的时长、取消和跨窗口
+状态同步由宿主负责；业务状态不属于文稿 schema。
 
 外部接入可直接传对象或 JSON 文本：
 

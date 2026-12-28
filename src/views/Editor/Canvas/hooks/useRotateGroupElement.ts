@@ -2,7 +2,7 @@ import type { Ref, ShallowRef } from 'vue'
 import { useSlidesStore } from '@/store'
 import type { PPTElement, PPTLineElement } from '@/types/slides'
 import useHistorySnapshot from '@/hooks/useHistorySnapshot'
-import { canRotateGroupElements, getGroupElementCenter, normalizeAngle, rotateLineElement, rotateRectLikeElement } from '@/utils/element'
+import { canRotateGroupElements, detachMovedLineConnections, getGroupElementCenter, normalizeAngle, rotateLineElement, rotateRectLikeElement } from '@/utils/element'
 import { cloneEditorElements } from '@/utils/editorElement'
 
 const getAngleFromCoordinate = (x: number, y: number) => {
@@ -80,7 +80,7 @@ export default (
         deltaAngle = normalizeAngle(snappedTargetRotate - groupRotationReference)
       }
 
-      elementList.value = originElementList.map(element => {
+      const nextElements = originElementList.map(element => {
         if (!selectedElementIdList.includes(element.id)) return element
 
         const originElement = originElementMap.get(element.id)
@@ -89,6 +89,7 @@ export default (
         if (originElement.type === 'line') return rotateLineElement(originElement, center, deltaAngle)
         return rotateRectLikeElement(originElement, center, deltaAngle)
       })
+      elementList.value = detachMovedLineConnections(nextElements, originElementList)
     }
 
     const handleMouseup = () => {

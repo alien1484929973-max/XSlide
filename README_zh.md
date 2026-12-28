@@ -17,6 +17,9 @@
 
 > 当前 Fork 增加了单用户登录、PostgreSQL 云文稿库、多文稿管理、手动保存、版本冲突保护、媒体上传代理和独立播放器。工程入口见 [开发文档](./docs/README.md)，部署与数据结构说明见 [云文稿功能](./doc/CloudStorage.md)。
 
+本地模式另有“AI 创作”工作区，可用自然语言生成独立、可编辑的 PPT，预览后修改当前页或
+选中元素。模型配置与验证范围见 [AI 创作工作区](./docs/ai-workspace.md)。
+
 **在线体验地址👉：[https://pipipi-pikachu.github.io/PPTist/](https://pipipi-pikachu.github.io/PPTist/)**
 
 > 国内镜像（定期同步）：[Gitee](https://gitee.com/pptist/PPTist)、[GitCode](https://gitcode.com/pipipi-pikachu/PPTist)
@@ -60,8 +63,8 @@ npm run dev
 - 历史记录（撤销、重做）
 - 快捷键
 - 右键菜单
-- 导入：PPTX（综合还原度约85%+）、JSON、特有 pptist 文件
-- 导出：PPTX（综合还原度约95%+）、JSON、图片、PDF（打印）、特有 pptist 文件
+- 导入：PPTX、JSON、特有 pptist 文件
+- 导出：PPTX、JSON、图片、PDF（打印）、特有 pptist 文件
 - 模板式AI生成PPT
 ### 幻灯片页面编辑
 - 页面添加、删除

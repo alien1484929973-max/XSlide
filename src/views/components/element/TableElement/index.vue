@@ -160,10 +160,15 @@ onUnmounted(() => {
 })
 
 // 更新表格内容数据
-const updateTableCells = (data: TableCell[][], options: { ignore?: boolean } = {}) => {
+const updateTableCells = (data: TableCell[][], options: { ignore?: boolean, rowHeights?: number[], colWidths?: number[] } = {}) => {
+  const width = options.colWidths?.reduce((a, b) => a + b, 0)
   slidesStore.updateElement({
     id: props.elementInfo.id, 
-    props: { data },
+    props: {
+      data,
+      ...(options.rowHeights ? { rowHeights: options.rowHeights } : {}),
+      ...(width ? { width, colWidths: options.colWidths!.map(item => item / width) } : {}),
+    },
   })
   // 与普通文本一致：内部撤销不新增快照，但保留其他单元格的待保存任务。
   if (!options.ignore) addHistorySnapshot()

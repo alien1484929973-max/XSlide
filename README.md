@@ -17,6 +17,10 @@
 
 > This fork adds single-user authentication, PostgreSQL cloud documents, multi-document management, explicit saves, revision conflict protection, a media upload proxy, and a standalone player. Start with the [engineering docs](./docs/README.md); see [Cloud Storage](./doc/CloudStorage.md) for data-model details.
 
+Local mode also includes an AI workspace for generating a separate editable presentation and previewing
+changes to the current slide or selected elements. See [AI workspace](./docs/ai-workspace.md) for model
+configuration and verification limits.
+
 **Try it online👉：[https://pipipi-pikachu.github.io/PPTist/](https://pipipi-pikachu.github.io/PPTist/)**
 
 > China Mirrors (Synchronized Regularly): [Gitee](https://gitee.com/pptist/PPTist)、[GitCode](https://gitcode.com/pipipi-pikachu/PPTist)
@@ -61,8 +65,8 @@ Browser access: http://127.0.0.1:5173/
 - History (undo, redo)
 - Shortcuts
 - Right-click menu
-- Import: PPTX (overall fidelity ~85%+), JSON, pptist files
-- Export: PPTX (overall fidelity ~95%+), JSON, images, PDF (print), pptist files
+- Import: PPTX, JSON, pptist files
+- Export: PPTX, JSON, images, PDF (print), pptist files
 - Template-based AI PPT generation
 ### Slide Page Editing
 - Add/delete pages
