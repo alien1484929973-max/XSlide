@@ -20,11 +20,14 @@ export interface MainState {
   editorAreaFocus: boolean
   disableHotkeys: boolean
   gridLineSize: number
+  showGuideLines: boolean
+  guideLines: { id: string; axis: 'x' | 'y'; position: number | null }[]
   showRuler: boolean
   showBubbleMenu: boolean
   creatingElement: CreatingElement | null
   creatingCustomShape: boolean
   toolbarState: ToolbarStates
+  animationPreview: { slideId: string; animationIds?: string[] } | null
   clipingImageElementId: string
   isScaling: boolean
   richTextAttrs: TextAttrs
@@ -61,11 +64,17 @@ export const useMainStore = defineStore('main', {
     editorAreaFocus: false, //  编辑区域聚焦
     disableHotkeys: false, // 禁用快捷键
     gridLineSize: 0, // 网格线尺寸（0表示不显示网格线）
+    showGuideLines: false,
+    guideLines: [ // 幻灯片坐标，未移动的参考线居中
+      { id: 'horizontal', axis: 'y', position: null },
+      { id: 'vertical', axis: 'x', position: null },
+    ],
     showRuler: false, // 显示标尺
     showBubbleMenu: false, // 显示浮动菜单
     creatingElement: null, // 正在插入的元素信息，需要通过绘制插入的元素（文字、形状、线条）
     creatingCustomShape: false, // 正在绘制任意多边形
     toolbarState: ToolbarStates.SLIDE_DESIGN, // 右侧工具栏状态
+    animationPreview: null, // 编辑画布上的预览；未指定动画 ID 时播放整页序列
     clipingImageElementId: '', // 当前正在裁剪的图片ID  
     richTextAttrs: defaultRichTextAttrs, // 富文本状态
     tableTextAttrs: defaultTableTextAttrs, // 表格文字状态
@@ -87,6 +96,14 @@ export const useMainStore = defineStore('main', {
   }),
 
   getters: {
+    guideLinePositions(state) {
+      const { viewportSize, viewportRatio } = useSlidesStore()
+      return state.guideLines.map(({ id, axis, position }) => {
+        const limit = axis === 'x' ? viewportSize : viewportSize * viewportRatio
+        return { id, axis, position: Math.min(position ?? limit / 2, limit) }
+      })
+    },
+
     activeElementList(state) {
       const slidesStore = useSlidesStore()
       const currentSlide = slidesStore.currentSlide
@@ -150,6 +167,28 @@ export const useMainStore = defineStore('main', {
       this.gridLineSize = size
     },
   
+    setGuideLinesState(show: boolean) {
+      this.showGuideLines = show
+    },
+
+    addGuideLine(axis: 'x' | 'y', position: number) {
+      const id = nanoid(10)
+      this.guideLines.push({ id, axis, position })
+      return id
+    },
+
+    removeGuideLine(id: string) {
+      const index = this.guideLines.findIndex(guide => guide.id === id)
+      if (index === -1) return
+      const { axis } = this.guideLines[index]
+      if (this.guideLines.some(guide => guide.axis === axis && guide.id !== id)) this.guideLines.splice(index, 1)
+    },
+
+    setGuideLinePosition(id: string, position: number) {
+      const guide = this.guideLines.find(item => item.id === id)
+      if (guide) guide.position = position
+    },
+
     setRulerState(show: boolean) {
       this.showRuler = show
     },
@@ -166,6 +205,10 @@ export const useMainStore = defineStore('main', {
       this.creatingCustomShape = state
     },
   
+    setAnimationPreview(preview: MainState['animationPreview']) {
+      this.animationPreview = preview
+    },
+
     setToolbarState(toolbarState: ToolbarStates) {
       this.toolbarState = toolbarState
     },

@@ -4,6 +4,7 @@ import { DOMParser, XMLSerializer, type Node as XmldomNode } from '@xmldom/xmldo
 import JSZip from 'jszip'
 import {
   createLegacyPptAnimations,
+  embedPptistPresentationDocument,
   parsePptxImportMetadata,
   type PptxXmlRuntime,
 } from '../src/index'
@@ -69,6 +70,55 @@ const slideXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
     </p:tnLst>
   </p:timing>
 </p:sld>`
+
+test('PPTX metadata follows Office page order, omits orphan slides and detects the embedded source', async () => {
+  const zip = new JSZip()
+  const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+  zip.file('ppt/presentation.xml', `<p:presentation xmlns:p="urn:p" xmlns:r="${rel}">
+    <p:sldIdLst><p:sldId id="310" r:id="rId3"/><p:sldId id="306" r:id="rId1"/></p:sldIdLst>
+  </p:presentation>`)
+  zip.file('ppt/_rels/presentation.xml.rels', `<Relationships>
+    <Relationship Id="rId1" Type="${rel}/slide" Target="slides/slide1.xml"/>
+    <Relationship Id="rId3" Type="${rel}/slide" Target="/ppt/slides/./slide3.xml"/>
+  </Relationships>`)
+  zip.file('ppt/slides/slide1.xml', '<p:sld xmlns:p="urn:p" show="true"/>')
+  zip.file('ppt/slides/slide2.xml', '<p:sld xmlns:p="urn:p"/>')
+  zip.file('ppt/slides/slide3.xml', slideXml.replace('<p:sld ', '<p:sld show="0" '))
+  await embedPptistPresentationDocument(zip, { slides: [{ id: 'original', elements: [] }] })
+  const result = await parsePptxImportMetadata(await zip.generateAsync({ type: 'arraybuffer' }), xmlRuntime)
+  assert.equal(result.hasEmbeddedSource, true)
+  assert.equal(result.incomplete, undefined)
+  assert.deepEqual(result.slides.map(slide => slide.hidden), [true, undefined])
+  assert.equal(result.slides[0].sourceElements[0].slideIndex, 0)
+  assert.equal(result.slides[0].transition?.type, 'morph')
+  assert.equal(result.slides[0].animationTimeline?.animations[0].target.sourceShapeId, '4')
+  assert.equal(result.slides[1].animationTimeline, undefined)
+})
+
+test('PPTX visibility accepts Office boolean representations and defaults to visible', async () => {
+  const zip = new JSZip()
+  for (const [index, show] of ['false', 'off', '0', 'true', 'on', '1', ''].entries()) {
+    zip.file(`ppt/slides/slide${index + 1}.xml`, `<p:sld xmlns:p="urn:p" ${show ? `show="${show}"` : ''}/>`)
+  }
+  const result = await parsePptxImportMetadata(await zip.generateAsync({ type: 'arraybuffer' }), xmlRuntime)
+  assert.equal(result.hasEmbeddedSource, false)
+  assert.deepEqual(result.slides.map(slide => Boolean(slide.hidden)), [true, true, true, false, false, false, false])
+})
+
+test('empty manifests ignore stale slide parts and broken Office links still allow source recovery', async () => {
+  const zip = new JSZip()
+  zip.file('ppt/slides/slide1.xml', slideXml)
+  zip.file('ppt/presentation.xml', '<p:presentation xmlns:p="urn:p"><p:sldIdLst/></p:presentation>')
+  const empty = await parsePptxImportMetadata(await zip.generateAsync({ type: 'arraybuffer' }), xmlRuntime)
+  assert.equal(empty.slides.length, 0)
+  assert.equal(empty.incomplete, undefined)
+  await embedPptistPresentationDocument(zip, { slides: [{ id: 'original', elements: [] }] })
+  zip.file('ppt/presentation.xml', '<p:presentation xmlns:p="urn:p"><p:sldIdLst><p:sldId id="300"/></p:sldIdLst></p:presentation>')
+  const broken = await parsePptxImportMetadata(await zip.generateAsync({ type: 'arraybuffer' }), xmlRuntime)
+  assert.equal(broken.hasEmbeddedSource, true)
+  assert.equal(broken.incomplete, true)
+  assert.equal(broken.slides.length, 0)
+})
 
 test('PPTX metadata parser retains Morph, shape identity, and element timing', async () => {
   const zip = new JSZip()

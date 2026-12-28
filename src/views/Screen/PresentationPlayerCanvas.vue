@@ -15,6 +15,7 @@ import {
   createPresentationPlayer,
   type PlayerDocument,
   type PlayerState,
+  type PlayerNavigation,
   type PresentationWidgetRegistry,
   type PresentationPlayer,
 } from 'pptist-presentation-player'
@@ -22,6 +23,7 @@ import { serializePresentation } from '@/utils/presentation'
 
 const emit = defineEmits<{
   ready: [player: PresentationPlayer | null]
+  navigation: [intent: PlayerNavigation]
   stateChange: [state: PlayerState]
   error: [error: Error]
 }>()
@@ -55,7 +57,7 @@ const reload = () => {
   try {
     const state = player.state
     player.load(presentation(), state.slideIndex)
-    player.goToStep(state.slideIndex, state.stepIndex)
+    if (state.stepIndex) player.goToStep(state.slideIndex, state.stepIndex)
   }
   catch (error) {
     fail(error)
@@ -84,7 +86,10 @@ onMounted(() => {
       clickToAdvance: props.clickToAdvance,
       showUnsupported: false,
       widgets: props.widgets,
-      onStateChange: state => emit('stateChange', state),
+      onNavigationStart: intent => emit('navigation', intent),
+      onStateChange: state => {
+        if (player) emit('stateChange', state)
+      },
     })
     emit('ready', player)
   }

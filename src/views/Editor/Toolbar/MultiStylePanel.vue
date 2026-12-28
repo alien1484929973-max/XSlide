@@ -106,14 +106,14 @@
         class="font-size-btn"
         style="width: 20%;"
         v-tooltip="'增大字号'"
-        @click="updateFontStyle('fontsize-add', '2')"
+        @click="updateFontStyle('fontsize-add')"
       ><i-icon-park-outline:font-size />+</Button>
       <Button
         last
         class="font-size-btn"
         style="width: 20%;"
         v-tooltip="'减小字号'"
-        @click="updateFontStyle('fontsize-reduce', '2')"
+        @click="updateFontStyle('fontsize-reduce')"
       ><i-icon-park-outline:font-size />-</Button>
     </ButtonGroup>
     <RadioGroup 
@@ -138,7 +138,7 @@ import type { LineStyleType, PPTElement, PPTElementOutline, TableCell } from '@/
 import emitter, { EmitterEvents } from '@/utils/emitter'
 import { FONTS, FONT_SIZE_OPTIONS } from '@/configs/font'
 import useHistorySnapshot from '@/hooks/useHistorySnapshot'
-import { updateTableCellTextAttrs } from '@/utils/prosemirror/table'
+import { updateTableCellTextAttrs } from '@/utils/table'
 
 import SVGLine from './common/SVGLine.vue'
 import ColorButton from '@/components/ColorButton.vue'
@@ -220,12 +220,12 @@ const updateOutline = (outlineProps: Partial<PPTElementOutline>) => {
 }
 
 // 修改文字样式
-const updateFontStyle = (command: string, value: string) => {
+const updateFontStyle = (command: string, value?: string) => {
   for (const el of activeElementList.value) {
     if (el.type === 'text' || (el.type === 'shape' && el.text?.content)) {
       emitter.emit(EmitterEvents.RICH_TEXT_COMMAND, { target: el.id, action: { command, value } })
     }
-    if (el.type === 'table') {
+    if (el.type === 'table' && value !== undefined) {
       const data: TableCell[][] = JSON.parse(JSON.stringify(el.data))
       for (let i = 0; i < data.length; i++) {
         for (let j = 0; j < data[i].length; j++) {

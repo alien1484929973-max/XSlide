@@ -2,8 +2,7 @@
   <div class="element-float-layer">
     <AnimationIndex
       v-for="item in animationIndexItems"
-      :key="item.element.id"
-      :elementInfo="item.element"
+      :key="item.key"
       :range="item.range"
       :indexList="item.animationIndexList"
     />
@@ -32,6 +31,7 @@ import { storeToRefs } from 'pinia'
 import { useMainStore, useSlidesStore } from '@/store'
 import { ElementTypes, type PPTElement } from '@/types/slides'
 import type useViewportSize from '../hooks/useViewportSize'
+import { getAnimationGroups, getAnimationGroupRange } from '@/utils/animation'
 import { getElementRange } from '@/utils/element'
 
 import AnimationIndex from './AnimationIndex.vue'
@@ -70,32 +70,33 @@ const { activeElementIdList, activeGroupElementId, canvasScale, handleElementId,
 const { formatedAnimations } = storeToRefs(useSlidesStore())
 const floatingToolbarWidth = ref(100)
 
-const getAnimationIndexList = (element: PPTElement) => {
-  const indexList = []
-  for (let i = 0; i < formatedAnimations.value.length; i++) {
-    const elIds = formatedAnimations.value[i].animations.map(item => item.elId)
-    if (elIds.includes(element.id)) indexList.push(i)
-  }
-  return indexList
-}
-
 const animationIndexItems = computed(() => {
+  if (toolbarState.value !== 'elAnimation') return []
+  const hidden = new Set(hiddenElementIdList.value)
+  const groups = getAnimationGroups(props.elementList)
+  const elements = new Map(props.elementList.map(el => [el.id, el]))
+  const indices = new Map<string, number[]>()
   const items = []
+  for (const [index, step] of formatedAnimations.value.entries()) {
+    for (const animation of step.animations) {
+      const groupId = animation.target?.groupId
+      const key = groupId ? `group:${groupId}` : `element:${animation.elId}`
+      const existing = indices.get(key)
+      if (existing) {
+        // 一步内同时操作多个组件内部目标时，画布只标一个序号。
+        if (existing[existing.length - 1] !== index) existing.push(index)
+        continue
+      }
 
-  for (const element of props.elementList) {
-    if (hiddenElementIdList.value.includes(element.id)) continue
-
-    const animationIndexList = toolbarState.value === 'elAnimation' ? getAnimationIndexList(element) : []
-    if (!animationIndexList.length) continue
-    const range = getElementRange(element)
-
-    items.push({
-      element,
-      range,
-      animationIndexList,
-    })
+      const members = groupId && groups.get(groupId)
+      const element = elements.get(animation.elId)
+      if (members ? members.every(el => hidden.has(el.id)) : !element || hidden.has(element.id)) continue
+      const range = members ? getAnimationGroupRange(members) : getElementRange(element!)
+      const animationIndexList = [index]
+      indices.set(key, animationIndexList)
+      items.push({ key, range, animationIndexList })
+    }
   }
-
   return items
 })
 

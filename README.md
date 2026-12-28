@@ -15,6 +15,8 @@
 # 🎨 PPTist
 **PowerPoint-ist（/'pauəpɔintist/）**, A web-based presentation (slideshow) application. This application replicates most of the commonly used features of Microsoft Office PowerPoint. It supports various essential element types such as text, images, shapes, lines, charts, tables, videos, audio, and formulas. You can edit and present slides directly in a web browser.
 
+> **XSlide** · [Standalone editor, player and upstream integration notes (中文)](./docs/upstream-integration.md)
+>
 > This fork adds single-user authentication, PostgreSQL cloud documents, multi-document management, explicit saves, revision conflict protection, a media upload proxy, and a standalone player. Start with the [engineering docs](./docs/README.md); see [Cloud Storage](./doc/CloudStorage.md) for data-model details.
 
 Local mode also includes an AI workspace for generating a separate editable presentation and previewing
@@ -44,7 +46,7 @@ configuration and verification limits.
 
 - **Low-code Platforms / H5 Editors / Image Editors / Whiteboards** (Recommendation: Not Recommended): We suggest choosing open-source projects that better match those scenarios.
 - **AI PPT Generation Tool** (Recommendation: ⭐⭐): This project supports a template-based AIPPT generation approach, and also provides a data structure definition for AI to directly generate page data. See `AI_PPT_SCHEMA.md`. In theory, it supports non-template PPT generation, where AI directly generates PPTist data. Note that the final result of AIPPT depends heavily on model capabilities, prompt design, asset generation/retrieval, and other factors. PPTist is better suited as a foundation for carrying, editing, and further processing structured generation results, rather than an out-of-the-box complete AIPPT commercial solution.
-- **PPT File Preview Tool** (Recommendation: ⭐⭐): This project supports importing PPTX files and can cover many common page contents and styles (roughly 85%+ fidelity overall), making it suitable for online preview, lightweight review, and content browsing. However, because the PPTX ecosystem is complex, animations, special charts, deeply nested structures, non-standard elements, and some advanced styles may inevitably have fidelity differences. If your business requires pixel-perfect fidelity, evaluate with your actual sample files.
+- **PPT File Preview Tool** (Recommendation: ⭐⭐): This project supports importing PPTX files and can cover many common page contents and styles, making it suitable for online preview, lightweight review, and content browsing. However, because the PPTX ecosystem is complex, animations, special charts, deeply nested structures, non-standard elements, and some advanced styles may inevitably have fidelity differences. If your business requires pixel-perfect fidelity, evaluate with your actual sample files.
 - **Office PPT Authoring Tool** (Recommendation: ⭐⭐): This project supports many common Office PPT features and can import/export local PPTX files, making it usable as a foundation for online authoring and editing. Note that full Office PPT compatibility involves many details, including complex layouts, animations, charts, themes, and masters. Some details will inevitably be lost during file import/export, so 100% fidelity cannot be guaranteed. If your core goal is to fully replace Microsoft PowerPoint, evaluate and make trade-offs with your actual business documents.
 - **Web Slide Editing/Presentation App** (Recommendation: ⭐⭐⭐⭐⭐): This is the most recommended scenario. The core strengths of PPTist are its editing capabilities and editing experience. You can build upon this project to customize or add unique nodes and features according to your needs, without using import/export as the ultimate goal. After all, those customized things do not exist in Office PPT. **Summary: I hope you use PPTist to build a presentation product different from Office PPT, rather than just an editing relay station for Office PPT.**
 
@@ -73,9 +75,11 @@ Browser access: http://127.0.0.1:5173/
 - Copy/paste pages
 - Adjust page order
 - Create sections
+- Hide slides
 - Background settings (solid color, gradient, image)
 - Set canvas size
 - Gridlines
+- Guides
 - Rulers
 - Canvas zoom and move
 - Theme settings
@@ -153,7 +157,8 @@ Browser access: http://127.0.0.1:5173/
 - Width
 - Style (solid, dashed, dotted)
 - Endpoint style
-#### Charts (bar, column, line, area, scatter, pie, donut, radar)
+- Line endpoints stay attached as connected elements move
+#### Charts (bar, column, line, area, scatter, pie, donut, radar, funnel)
 - Chart type conversion
 - Data editing
 - Background fill
@@ -166,7 +171,10 @@ Browser access: http://127.0.0.1:5173/
 - Add/delete rows and columns
 - Theme settings (theme color, header, total row, first column, last column)
 - Merge cells
-- Cell styles (fill color, text color, bold, italic, underline, strikethrough, alignment)
+- Adjust row height and column width
+- Cell styles (fill color, text color, bold, italic, underline, strikethrough, alignment, padding, line height)
+- Rich text editing in cells, similar to editing text elements
+- Calculations using cell formulas
 - Border
 #### Video
 - Preview cover settings

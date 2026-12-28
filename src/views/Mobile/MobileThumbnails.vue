@@ -17,7 +17,7 @@
         @click="changeSlideIndex(index)"
       >
         <div class="label">{{ index + 1 }}</div>
-        <ThumbnailSlide class="thumbnail" :slide="element" :size="120" :visible="index < slidesLoadLimit" />
+        <ThumbnailSlide class="thumbnail" :slide="element" :size="120" :visible="index < slidesLoadLimit" showHiddenMark />
       </div>
     </template>
   </Draggable>
@@ -29,7 +29,7 @@ import { useSlidesStore } from '@/store'
 import useLoadSlides from '@/hooks/useLoadSlides'
 import useSlideHandler from '@/hooks/useSlideHandler'
 
-import Draggable from 'vuedraggable'
+import Draggable from '@/components/Draggable.vue'
 import ThumbnailSlide from '@/views/components/ThumbnailSlide/index.vue'
 
 const slidesStore = useSlidesStore()

@@ -65,6 +65,7 @@ import { useMainStore, useSlidesStore } from '@/store'
 import type { TurningMode } from '@/types/slides'
 import {
   createPresentationMorphCandidates,
+  findVisibleSlideIndex,
   matchMorphElements,
   type PptxMorphMode,
   type SlideTransition,
@@ -72,6 +73,7 @@ import {
 import { SLIDE_ANIMATIONS } from '@/configs/animation'
 import useHistorySnapshot from '@/hooks/useHistorySnapshot'
 import message from '@/utils/message'
+import modal from '@/utils/modal'
 import Button from '@/components/Button.vue'
 import Divider from '@/components/Divider.vue'
 import NumberInput from '@/components/NumberInput.vue'
@@ -87,15 +89,15 @@ const currentTurningMode = computed(() => currentSlide.value.transition?.type ==
 
 const animations = SLIDE_ANIMATIONS
 
-const previousSlide = computed(() => slideIndex.value > 0 ? slides.value[slideIndex.value - 1] : undefined)
+const previousSlide = computed(() => slides.value[findVisibleSlideIndex(slides.value, slideIndex.value, -1)])
 const morphTransition = computed<SlideTransition>(() => currentSlide.value.transition?.type === 'morph'
   ? currentSlide.value.transition
   : {
-      type: 'morph',
-      duration: 700,
-      morph: { mode: 'byObject' },
-      source: 'editor',
-    })
+    type: 'morph',
+    duration: 700,
+    morph: { mode: 'byObject' },
+    source: 'editor',
+  })
 
 const morphResult = computed(() => matchMorphElements(
   createPresentationMorphCandidates(previousSlide.value?.elements || []),
@@ -150,17 +152,21 @@ const updateMorphMode = (mode: string | number) => {
 const openSelectPanel = () => mainStore.setSelectPanelState(true)
 
 // 将当前页的切换页面方式应用到全部页面
-const applyAllSlide = () => {
-  const transition = currentSlide.value.transition
+const applyAllSlide = async () => {
+  const source = currentSlide.value
+  const confirmed = await modal.confirm('将当前页的切换效果应用到全部幻灯片？', { title: '应用切换效果' })
+  if (!confirmed || source !== currentSlide.value) return
+
+  const transition = source.transition
   const newSlides = slides.value.map(slide => {
     return {
       ...slide,
-      turningMode: currentSlide.value.turningMode,
+      turningMode: source.turningMode,
       transition: transition ? {
         ...transition,
         morph: transition.morph ? {
           mode: transition.morph.mode,
-          ...(slide.id === currentSlide.value.id ? {
+          ...(slide.id === source.id ? {
             links: transition.morph.links?.map(link => ({ ...link })),
             excludedToElementIds: transition.morph.excludedToElementIds
               ? [...transition.morph.excludedToElementIds]

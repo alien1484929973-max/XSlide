@@ -1,6 +1,7 @@
 import { storeToRefs } from 'pinia'
 import { useMainStore, useSlidesStore } from '@/store'
 import type { PPTElement } from '@/types/slides'
+import { animationsForElements, ungroupSingleMembers } from '@/utils/animation'
 import useHistorySnapshot from '@/hooks/useHistorySnapshot'
 
 export default () => {
@@ -11,24 +12,10 @@ export default () => {
 
   const { addHistorySnapshot } = useHistorySnapshot()
 
-  const animationsForElements = (elements: PPTElement[]) => {
-    const elementIds = new Set(elements.map(element => element.id))
-    const groupIds = new Set(elements.flatMap(element => element.groupId ? [element.groupId] : []))
-    const animations = currentSlide.value.animations?.filter(animation => {
-      return animation.target?.groupId
-        ? groupIds.has(animation.target.groupId)
-        : elementIds.has(animation.elId)
-    })
-    const timeline = currentSlide.value.animationTimeline
-    const animationTimeline = timeline ? {
-      ...timeline,
-      animations: timeline.animations.filter(animation => {
-        if (animation.target.groupId) return groupIds.has(animation.target.groupId)
-        if (animation.target.elementId) return elementIds.has(animation.target.elementId)
-        return true
-      }),
-    } : undefined
-    return { animations, animationTimeline }
+  const updateRemainingElements = (remaining: PPTElement[]) => {
+    const elements = ungroupSingleMembers(remaining)
+    slidesStore.updateSlide({ elements, ...animationsForElements(currentSlide.value, elements) })
+    addHistorySnapshot()
   }
 
   // 删除全部选中元素
@@ -44,25 +31,22 @@ export default () => {
       newElementList = currentSlide.value.elements.filter(el => !activeElementIdList.value.includes(el.id))
     }
 
-    const groupMemberCount = new Map<string, number>()
-    for (const element of newElementList) {
-      if (element.groupId) groupMemberCount.set(element.groupId, (groupMemberCount.get(element.groupId) || 0) + 1)
-    }
-    newElementList = newElementList.map(element => {
-      if (!element.groupId || (groupMemberCount.get(element.groupId) || 0) >= 2) return element
-      const ungrouped = { ...element }
-      delete ungrouped.groupId
-      return ungrouped
-    })
-
+    mainStore.setActiveGroupElementId('')
     mainStore.setActiveElementIdList([])
-    slidesStore.updateSlide({ elements: newElementList, ...animationsForElements(newElementList) })
-    addHistorySnapshot()
+    updateRemainingElements(newElementList)
   }
 
-  // 删除内面内全部元素(无论是否选中)
+  // 空文本失焦时自行删除，同样清理失去目标的组动画。
+  const deleteAnimatedMember = (id: string) => {
+    const slide = currentSlide.value
+    if (!slide.elements.some(el => el.id === id)) return
+    updateRemainingElements(slide.elements.filter(el => el.id !== id))
+  }
+
+  // 删除页面内全部元素(无论是否选中)
   const deleteAllElements = () => {
     if (!currentSlide.value.elements.length) return
+    mainStore.setActiveGroupElementId('')
     mainStore.setActiveElementIdList([])
     slidesStore.updateSlide({ elements: [], animations: [], animationTimeline: undefined })
     addHistorySnapshot()
@@ -71,5 +55,6 @@ export default () => {
   return {
     deleteElement,
     deleteAllElements,
+    deleteAnimatedMember,
   }
 }

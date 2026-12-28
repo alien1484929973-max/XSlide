@@ -1,9 +1,9 @@
 import JSZip from 'jszip'
-import { PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH as CORE_PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH } from '@pptist/presentation-core'
+import { CURRENT_PRESENTATION_SCHEMA_VERSION, PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH as CORE_PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH } from '@pptist/presentation-core'
 import type { PlayerDocument } from './types'
 
-export const CURRENT_PLAYER_SCHEMA_VERSION = 5 as const
-export const SUPPORTED_PLAYER_SCHEMA_VERSIONS = [1, 2, 3, 4, 5] as const
+export const CURRENT_PLAYER_SCHEMA_VERSION = CURRENT_PRESENTATION_SCHEMA_VERSION
+export const SUPPORTED_PLAYER_SCHEMA_VERSIONS = [1, 2, 3, 4, 5, CURRENT_PLAYER_SCHEMA_VERSION] as const
 export const PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH = CORE_PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH
 
 /** Return actionable schema errors without mutating a document. */
@@ -11,15 +11,44 @@ export const validatePlayerDocument = (input: unknown): string[] => {
   if (!input || typeof input !== 'object') return ['Presentation must be an object.']
   const document = input as Partial<PlayerDocument>
   const errors: string[] = []
-  if (!(Number(document.width) > 0)) errors.push('Presentation width must be a positive number.')
-  if (!(Number(document.height) > 0)) errors.push('Presentation height must be a positive number.')
+  if (!Number.isFinite(document.width) || !(Number(document.width) > 0)) errors.push('Presentation width must be a positive number.')
+  if (!Number.isFinite(document.height) || !(Number(document.height) > 0)) errors.push('Presentation height must be a positive number.')
   if (!Array.isArray(document.slides)) errors.push('Presentation slides must be an array.')
   else {
     document.slides.forEach((slide, index) => {
       if (!slide || typeof slide !== 'object') errors.push(`Slide ${index} must be an object.`)
       else if (!Array.isArray(slide.elements)) errors.push(`Slide ${index} elements must be an array.`)
       else {
+        if (slide.hidden !== undefined && typeof slide.hidden !== 'boolean') {
+          errors.push(`Slide ${index} has invalid visibility.`)
+        }
+        const elements = new Map(slide.elements.map(item => [item?.id, item]))
         for (const element of slide.elements) {
+          if (!element || typeof element !== 'object') {
+            errors.push(`Slide ${index} contains an invalid element.`)
+            continue
+          }
+          if (element.type === 'table') {
+            const padding = element.cellPadding
+            if (padding !== undefined && (!Array.isArray(padding) || padding.length !== 4 ||
+              padding.some(value => !Number.isFinite(value) || value < 0))) {
+              errors.push(`Slide ${index} table "${element.id}" has invalid cell padding.`)
+            }
+            if (Array.isArray(element.data)) {
+              for (const row of element.data) {
+                if (!Array.isArray(row) || row.some(cell => {
+                  const places = cell?.formulaDecimalPlaces
+                  const height = cell?.style?.lineHeight
+                  return !cell || (places !== undefined && (!Number.isInteger(places) || places < 0 || places > 5)) ||
+                    (cell.formula !== undefined && typeof cell.formula !== 'string') ||
+                    (height !== undefined && (!Number.isFinite(height) || height <= 0))
+                })) {
+                  errors.push(`Slide ${index} table "${element.id}" has invalid cells.`)
+                  break
+                }
+              }
+            }
+          }
           if (element?.type === 'table' && element.rowHeights !== undefined &&
             (!Array.isArray(element.rowHeights) || element.rowHeights.some(height =>
               typeof height !== 'number' || !Number.isFinite(height) || height <= 0))) {
@@ -30,7 +59,7 @@ export const validatePlayerDocument = (input: unknown): string[] => {
             if (binding === undefined) continue
             if (!binding || typeof binding !== 'object' || typeof binding.elementId !== 'string' ||
               !['top', 'right', 'bottom', 'left'].includes(binding.anchor) ||
-              !slide.elements.some(item => item?.id === binding.elementId && item.type === 'shape')) {
+              elements.get(binding.elementId)?.type !== 'shape') {
               errors.push(`Slide ${index} line "${element.id}" has an invalid connection.`)
             }
           }
@@ -44,7 +73,7 @@ export const validatePlayerDocument = (input: unknown): string[] => {
           if (!target || target.widgetPart === undefined) continue
           const part = target.widgetPart
           const elementId = target.elementId || ('elId' in animation ? animation.elId : undefined)
-          const element = slide.elements.find(item => item.id === elementId)
+          const element = elementId ? elements.get(elementId) : undefined
           if (typeof part !== 'string' || !part.trim() || part !== part.trim() || part.length > 80 ||
             !element || element.type !== 'widget' || target.groupId || target.paragraphRange ||
             target.characterRange || target.paragraphIndex !== undefined) {
@@ -56,7 +85,7 @@ export const validatePlayerDocument = (input: unknown): string[] => {
   }
   if (
     document.schemaVersion !== undefined &&
-    !SUPPORTED_PLAYER_SCHEMA_VERSIONS.includes(document.schemaVersion as 1 | 2 | 3 | 4 | 5)
+    !SUPPORTED_PLAYER_SCHEMA_VERSIONS.includes(document.schemaVersion as typeof SUPPORTED_PLAYER_SCHEMA_VERSIONS[number])
   ) {
     errors.push(`Unsupported presentation schema version: ${document.schemaVersion}.`)
   }

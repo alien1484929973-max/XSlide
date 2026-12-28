@@ -18,6 +18,7 @@ import { storeToRefs } from 'pinia'
 import { useMainStore } from '@/store'
 import { ToolbarStates } from '@/types/toolbar'
 
+import useAnimationTarget from './useAnimationTarget'
 import ElementStylePanel from './ElementStylePanel/index.vue'
 import ElementPositionPanel from './ElementPositionPanel.vue'
 import ElementAnimationPanel from './ElementAnimationPanel.vue'
@@ -40,11 +41,14 @@ const slideTabs = [
   { label: '切换', key: ToolbarStates.SLIDE_ANIMATION },
   { label: '动画', key: ToolbarStates.EL_ANIMATION },
 ]
-const multiSelectTabs = [
-  { label: '样式（多选）', key: ToolbarStates.MULTI_STYLE },
-  { label: '位置（多选）', key: ToolbarStates.MULTI_POSITION },
-  { label: '动画', key: ToolbarStates.EL_ANIMATION },
+const multiTabs = [
+  { label: '样式 · 多', key: ToolbarStates.MULTI_STYLE },
+  { label: '位置 · 多', key: ToolbarStates.MULTI_POSITION },
 ]
+
+const multiSelectTabs = [...multiTabs, { label: '动画', key: ToolbarStates.EL_ANIMATION }]
+const groupTabs = [...multiTabs, { label: '动画 · 组', key: ToolbarStates.EL_ANIMATION }]
+const { target } = useAnimationTarget()
 
 const setToolbarState = (value: ToolbarStates) => {
   mainStore.setToolbarState(value)
@@ -53,9 +57,7 @@ const setToolbarState = (value: ToolbarStates) => {
 const currentTabs = computed(() => {
   if (!activeElementIdList.value.length) return slideTabs
   else if (activeElementIdList.value.length > 1) {
-    if (!activeGroupElementId.value) {
-      return multiSelectTabs
-    }
+    if (!activeGroupElementId.value) return target.value?.groupId ? groupTabs : multiSelectTabs
 
     const activeGroupElement = activeElementList.value.find(item => item.id === activeGroupElementId.value)
     if (activeGroupElement) return elementTabs

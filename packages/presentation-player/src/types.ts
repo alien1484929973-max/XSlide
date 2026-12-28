@@ -48,6 +48,7 @@ export interface PlayerShapeText {
 }
 
 export interface PlayerTableCellStyle {
+  lineHeight?: number
   bold?: boolean
   em?: boolean
   underline?: boolean
@@ -61,6 +62,8 @@ export interface PlayerTableCellStyle {
 }
 
 export interface PlayerTableCell {
+  formula?: string
+  formulaDecimalPlaces?: number
   id?: string
   colspan: number
   rowspan: number
@@ -145,7 +148,7 @@ export interface PlayerElement {
   broken2Direction?: 'horizontal' | 'vertical'
   curve?: [number, number]
   cubic?: [[number, number], [number, number]]
-  chartType?: 'bar' | 'column' | 'line' | 'pie' | 'ring' | 'area' | 'radar' | 'scatter'
+  chartType?: 'bar' | 'column' | 'line' | 'pie' | 'ring' | 'area' | 'radar' | 'scatter' | 'funnel'
   data?: PlayerChartElementData | PlayerTableCell[][]
   options?: { lineSmooth?: boolean; stack?: boolean }
   themeColors?: string[]
@@ -153,6 +156,7 @@ export interface PlayerElement {
   lineColor?: string
   colWidths?: number[]
   cellMinHeight?: number
+  cellPadding?: [number, number, number, number]
   /** Minimum height of each row; missing entries use cellMinHeight. */
   rowHeights?: number[]
   theme?: { color: string; rowHeader: boolean; rowFooter: boolean; colHeader: boolean; colFooter: boolean }
@@ -257,6 +261,7 @@ export interface PlayerLegacyAnimation {
 }
 
 export interface PlayerSlide {
+  hidden?: boolean
   id: string
   elements: PlayerElement[]
   background?: PlayerSlideBackground
@@ -460,6 +465,11 @@ export interface PlayerState {
   ended: boolean
 }
 
+/** A live navigation intent, before the cursor changes. Restores are deliberately silent. */
+export type PlayerNavigation =
+  | { type: 'next' | 'previous'; from: PlayerState }
+  | { type: 'goTo'; from: PlayerState; slideIndex: number }
+
 export interface PlayerWheelOptions {
   /** Accumulated wheel distance required to advance once. Defaults to 36 pixels. */
   threshold?: number
@@ -492,6 +502,8 @@ export interface PlayerOptions {
   resourceBaseUrl?: string
   /** Allow, rewrite, or reject (with null) external resource URLs from untrusted documents. */
   resolveResourceUrl?: (url: string, kind: PlayerResourceKind) => string | null
+  /** For a live presentation mirror. Do not use this to commit classroom results. */
+  onNavigationStart?: (navigation: PlayerNavigation) => void
   onStateChange?: (state: PlayerState) => void
   onUnsupportedElement?: (element: PlayerElement) => void
   onWidgetIssue?: (issue: PlayerWidgetIssue) => void

@@ -8,11 +8,9 @@
 import { computed } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useMainStore } from '@/store'
-import type { PPTElement } from '@/types/slides'
 import type { getElementRange } from '@/utils/element'
 
 const props = defineProps<{
-  elementInfo: PPTElement
   range: ReturnType<typeof getElementRange>
   indexList: number[]
 }>()
@@ -42,6 +40,7 @@ const animationIndexStyle = computed(() => {
     display: flex;
     justify-content: center;
     align-items: center;
+    border-radius: 2px;
 
     & + .index-item {
       margin-top: 5px;

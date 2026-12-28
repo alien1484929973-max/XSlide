@@ -1,23 +1,19 @@
 import { defineStore } from 'pinia'
 import omit from 'lodash/omit.js'
-import { compileAnimationSteps, timelineTargetKey, type TimelineTrigger } from '@pptist/presentation-core'
-import type { Slide, SlideTheme, PPTElement, PPTAnimation, SlideTemplate } from '@/types/slides'
+import type { Slide, SlideTheme, PPTElement, SlideTemplate } from '@/types/slides'
+import { getSlideAnimations, formatAnimations, type FormatedAnimation } from '@/utils/animation'
 import { detachMovedLineConnections, hasLineConnectionChanges, resolveLineConnections } from '@/utils/element'
 
 interface RemovePropData {
   id: string
   propName: string | string[]
+  slideId?: string
 }
 
 interface UpdateElementData {
   id: string | string[]
   props: Partial<PPTElement>
   slideId?: string
-}
-
-interface FormatedAnimation {
-  animations: PPTAnimation[]
-  autoNext: boolean
 }
 
 export interface SlidesState {
@@ -72,45 +68,11 @@ export const useSlidesStore = defineStore('slides', {
     },
   
     currentSlideAnimations(state) {
-      const currentSlide = state.slides[state.slideIndex]
-      if (!currentSlide?.animations) return []
-
-      const els = currentSlide.elements
-      const elIds = els.map(el => el.id)
-      const groupIds = new Set(els.flatMap(el => el.groupId ? [el.groupId] : []))
-      return currentSlide.animations.filter(animation => {
-        const groupId = animation.target?.groupId
-        return groupId ? groupIds.has(groupId) : elIds.includes(animation.elId)
-      })
+      return getSlideAnimations(state.slides[state.slideIndex])
     },
 
-    // 格式化的当前页动画
-    // 将触发条件为“与上一动画同时”的项目向上合并到序列中的同一位置
-    // 为触发条件为“上一动画之后”项目的上一项添加自动向下执行标记
-    formatedAnimations(state) {
-      const currentSlide = state.slides[state.slideIndex]
-      if (!currentSlide?.animations) return []
-
-      const els = currentSlide.elements
-      const elIds = els.map(el => el.id)
-      const groupIds = new Set(els.flatMap(el => el.groupId ? [el.groupId] : []))
-      const animations = currentSlide.animations.filter(animation => {
-        const groupId = animation.target?.groupId
-        return groupId ? groupIds.has(groupId) : elIds.includes(animation.elId)
-      })
-
-      const triggerOf = (animation: PPTAnimation): TimelineTrigger => {
-        if (animation.trigger === 'meantime') return 'withPrevious'
-        if (animation.trigger === 'auto') return 'afterPrevious'
-        return 'click'
-      }
-      return compileAnimationSteps(animations, triggerOf, animation => timelineTargetKey({
-        ...animation.target,
-        elementId: animation.target?.groupId ? undefined : animation.elId,
-      })).map((step): FormatedAnimation => ({
-        animations: step.animations,
-        autoNext: step.autoAdvance,
-      }))
+    formatedAnimations(): FormatedAnimation[] {
+      return formatAnimations(this.currentSlideAnimations)
     },
   },
 
@@ -155,6 +117,7 @@ export const useSlidesStore = defineStore('slides', {
   
     updateSlide(props: Partial<Slide>, slideId?: string) {
       const slideIndex = slideId ? this.slides.findIndex(item => item.id === slideId) : this.slideIndex
+      if (slideIndex < 0 || !this.slides[slideIndex]) return
       const newProps = props.elements ? { ...props, elements: resolveLineConnections(props.elements) } : props
       this.slides[slideIndex] = { ...this.slides[slideIndex], ...newProps }
     },
@@ -169,32 +132,18 @@ export const useSlidesStore = defineStore('slides', {
     },
   
     deleteSlide(slideId: string | string[]) {
-      const slidesId = Array.isArray(slideId) ? slideId : [slideId]
-      const slides: Slide[] = JSON.parse(JSON.stringify(this.slides))
-  
-      const deleteSlidesIndex = []
-      for (const deletedId of slidesId) {
-        const index = slides.findIndex(item => item.id === deletedId)
-        deleteSlidesIndex.push(index)
-
-        const deletedSlideSection = slides[index].sectionTag
-        if (deletedSlideSection) {
-          const handleSlideNext = slides[index + 1]
-          if (handleSlideNext && !handleSlideNext.sectionTag) {
-            delete slides[index].sectionTag
-            slides[index + 1].sectionTag = deletedSlideSection
-          }
-        }
-
-        slides.splice(index, 1)
+      const removed = new Set(Array.isArray(slideId) ? slideId : [slideId])
+      const first = this.slides.findIndex(slide => removed.has(slide.id))
+      if (first < 0) return
+      let section: Slide['sectionTag']
+      const remaining: Slide[] = []
+      for (const slide of this.slides) {
+        if (slide.sectionTag) section = slide.sectionTag
+        if (removed.has(slide.id)) continue
+        remaining.push(section && !slide.sectionTag ? { ...slide, sectionTag: section } : slide)
+        section = undefined
       }
-      let newIndex = Math.min(...deleteSlidesIndex)
-  
-      const maxIndex = slides.length - 1
-      if (newIndex > maxIndex) newIndex = maxIndex
-  
-      this.slideIndex = newIndex
-      this.slides = slides
+      if (remaining.length) this.$patch({ slides: remaining, slideIndex: Math.min(first, remaining.length - 1) })
     },
   
     updateSlideIndex(index: number) {
@@ -209,22 +158,23 @@ export const useSlidesStore = defineStore('slides', {
     },
 
     deleteElement(elementId: string | string[]) {
-      const elementIdList = Array.isArray(elementId) ? elementId : [elementId]
+      const elementIdList = new Set(Array.isArray(elementId) ? elementId : [elementId])
       const currentSlideEls = this.slides[this.slideIndex].elements
-      const newEls = currentSlideEls.filter(item => !elementIdList.includes(item.id))
+      const newEls = currentSlideEls.filter(item => !elementIdList.has(item.id))
       this.slides[this.slideIndex].elements = resolveLineConnections(newEls)
     },
   
     updateElement(data: UpdateElementData) {
       const { id, props, slideId } = data
-      const elIdList = typeof id === 'string' ? [id] : id
+      const elIdList = typeof id === 'string' ? undefined : new Set(id)
 
       const slideIndex = slideId ? this.slides.findIndex(item => item.id === slideId) : this.slideIndex
       const slide = this.slides[slideIndex]
+      if (!slide) return
       const propNames = Object.keys(props)
       let connectionsChanged = false
       const elements = slide.elements.map(el => {
-        if (!elIdList.includes(el.id)) return el
+        if (elIdList ? !elIdList.has(el.id) : el.id !== id) return el
         if (hasLineConnectionChanges(el, propNames)) connectionsChanged = true
         return { ...el, ...props }
       })
@@ -235,11 +185,13 @@ export const useSlidesStore = defineStore('slides', {
     },
   
     removeElementProps(data: RemovePropData) {
-      const { id, propName } = data
+      const { id, propName, slideId } = data
       const propsNames = typeof propName === 'string' ? [propName] : propName
-  
-      const slideIndex = this.slideIndex
+
+      const slideIndex = slideId ? this.slides.findIndex(item => item.id === slideId) : this.slideIndex
       const slide = this.slides[slideIndex]
+      if (!slide) return
+
       let connectionsChanged = false
       const elements = slide.elements.map(el => {
         if (el.id !== id) return el

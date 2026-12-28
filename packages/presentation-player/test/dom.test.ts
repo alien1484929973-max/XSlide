@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { Window } from 'happy-dom'
 import type { PlayerDocument, PlayerWidgetPlaybackEvent, PlayerWidgetRendererContext } from '../src/types'
+
+// happy-dom shares prototypes between windows. A pending animation in the
+// wheel test must not stall later tests or change the result by test order.
+const mockAnimate = (t: TestContext, prototype: object, descriptor: PropertyDescriptor) => {
+  const original = Object.getOwnPropertyDescriptor(prototype, 'animate')
+  t.after(() => {
+    if (original) Object.defineProperty(prototype, 'animate', original)
+    else Reflect.deleteProperty(prototype, 'animate')
+  })
+  Object.defineProperty(prototype, 'animate', descriptor)
+}
 
 const installDom = () => {
   const window = new Window({ url: 'https://example.test/' })
@@ -151,14 +162,14 @@ test('Morph keeps the target shape path and cleans segmented text after playback
   await window.happyDOM.abort()
 })
 
-test('shape path Morph leaves unchanged embedded text off the compositor', async () => {
+test('shape path Morph leaves unchanged embedded text off the compositor', async t => {
   const { window, host } = installDom()
   const animatedNodes: Element[] = []
   Object.defineProperty(window, 'CSS', {
     configurable: true,
     value: { supports: () => true },
   })
-  Object.defineProperty(window.Element.prototype, 'animate', {
+  mockAnimate(t, window.Element.prototype, {
     configurable: true,
     value(this: Element) {
       animatedNodes.push(this)
@@ -726,7 +737,12 @@ test('unavailable widgets show approved static posters without hiding compatibil
   assert.equal(host.querySelector('img'), null)
   player.destroy()
 
-  const definition = (version: string) => definePresentationWidget({ id: 'course-results', version, render() { mounts += 1 } })
+  const definition = (version: string) => definePresentationWidget({
+    id: 'course-results', version,
+    render() {
+      mounts += 1
+    },
+  })
   issues.length = 0
   player = createPresentationPlayer(host, document, { ...options, widgets: { 'course-results': definition('1.0.0') } })
   assert.ok(host.querySelector('.pptist-player-widget-poster'))
@@ -967,10 +983,10 @@ test('document-scoped keyboard and wheel controls advance exactly once per gestu
   await window.happyDOM.abort()
 })
 
-test('unchanged Morph objects do not receive no-op compositor animations', async () => {
+test('unchanged Morph objects do not receive no-op compositor animations', async t => {
   const { window, host } = installDom()
   const animatedNodes: HTMLElement[] = []
-  Object.defineProperty(window.HTMLElement.prototype, 'animate', {
+  mockAnimate(t, window.HTMLElement.prototype, {
     configurable: true,
     value(this: HTMLElement) {
       animatedNodes.push(this)
@@ -1010,9 +1026,9 @@ test('unchanged Morph objects do not receive no-op compositor animations', async
   await window.happyDOM.abort()
 })
 
-test('wheel navigation finishes one animation step at a time without skipping the slide', async () => {
+test('wheel navigation finishes one animation step at a time without skipping the slide', async t => {
   const { window, host } = installDom()
-  Object.defineProperty(window.HTMLElement.prototype, 'animate', {
+  mockAnimate(t, window.HTMLElement.prototype, {
     configurable: true,
     value() {
       let finish!: () => void
@@ -1089,6 +1105,55 @@ test('wheel navigation finishes one animation step at a time without skipping th
   viewport.dispatchEvent(new window.WheelEvent('wheel', { deltaY: 10, bubbles: true, cancelable: true }) as unknown as Event)
   assert.equal(player.state.slideIndex, 2)
   assert.equal(host.querySelector('.pptist-player-text')?.textContent, '3')
+  player.destroy()
+  await window.happyDOM.abort()
+})
+
+test('automatic navigation and Home/End skip hidden slides without renumbering links', async () => {
+  const { window, host } = installDom()
+  const { createPresentationPlayer } = await import('../src/index')
+  const player = createPresentationPlayer(host, {
+    width: 1000, height: 562.5, schemaVersion: 6,
+    slides: Array.from({ length: 5 }, (_, i) => ({ id: String(i), elements: [], hidden: i % 2 === 0 })),
+  }, { keyboard: true, keyboardScope: 'document' })
+  assert.equal(player.state.slideIndex, 1)
+  assert.equal((await player.next()).slideIndex, 3)
+  assert.equal((await player.previous()).slideIndex, 1)
+  assert.equal(player.goTo(2).slideIndex, 2)
+  window.document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End' }))
+  assert.equal(player.state.slideIndex, 3)
+  window.document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Home' }))
+  assert.equal(player.state.slideIndex, 1)
+  player.destroy()
+  await window.happyDOM.abort()
+})
+
+test('all-hidden decks require explicit preview and failed loads leave no orphan controls', async () => {
+  const { window, host } = installDom()
+  const { createPresentationPlayer } = await import('../src/index')
+  const deck = { width: 100, height: 50, slides: [{ id: 'private', hidden: true, elements: [] }] }
+  assert.throws(() => createPresentationPlayer(host, deck), /No visible slides/)
+  assert.equal(host.childElementCount, 0)
+  const player = createPresentationPlayer(host, deck, { startIndex: 0 })
+  assert.equal(host.querySelector('.pptist-player-slide')?.getAttribute('data-pptist-slide-id'), 'private')
+  player.destroy()
+  player.goTo(0)
+  assert.equal(host.childElementCount, 0)
+  await window.happyDOM.abort()
+})
+
+test('live navigation reports its starting cursor once, seeks and restores stay silent', async () => {
+  const { window, host } = installDom()
+  const { createPresentationPlayer } = await import('../src/index')
+  const events: string[] = []
+  const player = createPresentationPlayer(host, {
+    width: 1000, height: 562.5, slides: [{ id: 'a', elements: [] }, { id: 'b', elements: [] }],
+  }, { onNavigationStart: intent => events.push(intent.type + ':' + intent.from.slideIndex) })
+  await player.next()
+  await player.previous()
+  player.goTo(1)
+  player.goToStep(0, 0)
+  assert.deepEqual(events, ['next:0', 'previous:1', 'goTo:0'])
   player.destroy()
   await window.happyDOM.abort()
 })

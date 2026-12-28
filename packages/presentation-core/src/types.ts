@@ -1,4 +1,4 @@
-export const CURRENT_PRESENTATION_SCHEMA_VERSION = 5 as const
+export const CURRENT_PRESENTATION_SCHEMA_VERSION = 6 as const
 
 export type PptxMorphMode = 'byObject' | 'byWord' | 'byChar'
 

@@ -158,6 +158,19 @@ test('PPTX export compatibility reports widgets and unsupported effects instead 
   assert.equal(report.counts.unsupported, 1)
 })
 
+test('funnel charts report a static Office image without flattening standard native charts', () => {
+  const report = analyzePptxExportCompatibility([{
+    id: 'charts',
+    elements: [
+      { id: 'stages', type: 'chart', chartType: 'funnel' },
+      { id: 'totals', type: 'chart', chartType: 'bar' },
+    ],
+  }])
+  assert.equal(report.status, 'flattened')
+  assert.equal(report.counts.flattened, 1)
+  assert.equal(report.issues.find(issue => issue.feature === 'chart')?.elementId, 'stages')
+})
+
 test('widget part animations are reported and never written as whole-widget PPTX timing', () => {
   const timeline = {
     version: 1 as const,
@@ -173,4 +186,22 @@ test('widget part animations are reported and never written as whole-widget PPTX
   }])
   assert.equal(report.counts.unsupported, 1)
   assert.equal(writePptxTiming(timeline, { widget: '7' }), '')
+})
+
+test('an exported group needs just one click, including when the first member has no Office shape', () => {
+  const elements = ['a', 'b', 'c'].map(id => ({ id, type: 'shape', groupId: 'g' }))
+  const ids = new Map([['b', '3'], ['c', '4']])
+  const timeline = resolvePptxExportTimeline({
+    elements,
+    animations: [{
+      id: 'g-in', elId: 'g', target: { groupId: 'g' }, effect: 'fadeIn', type: 'in',
+      trigger: 'click', duration: 500, delay: 70,
+    }],
+  }, ids)
+  assert.deepEqual(timeline?.animations.map(item => [item.target.elementId, item.timing.trigger, item.timing.delay]),
+    [['b', 'click', 70], ['c', 'withPrevious', 70]])
+  const xml = writePptxTiming(timeline, ids)
+  assert.equal(xml.match(/nodeType="clickEffect"/g)?.length, 1)
+  assert.equal(xml.match(/nodeType="withEffect"/g)?.length, 1)
+  assert.equal(xml.match(/delay="indefinite"/g)?.length, 1)
 })

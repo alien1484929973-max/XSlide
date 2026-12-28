@@ -17,22 +17,30 @@ const enqueue = <T>(callback: () => Promise<T>): Promise<T> => {
 }
 const capture = () => {
   const store = useSlidesStore()
-  return { index: store.slideIndex, slides: JSON.parse(JSON.stringify(store.slides)) as Slide[] }
+  return {
+    index: store.slideIndex,
+    slides: JSON.parse(JSON.stringify(store.slides)) as Slide[],
+    theme: JSON.parse(JSON.stringify(store.theme)) as typeof store.theme,
+    viewportSize: store.viewportSize,
+    viewportRatio: store.viewportRatio,
+  }
 }
 
 // Called inside a Dexie transaction. Duplicate trailing snapshots can come from
 // pending editor debounce timers after an agent batch and must not consume Undo.
-const appendSnapshot = async (cursor: number, snapshot: ReturnType<typeof capture>) => {
-  const snapshots = await db.snapshots.orderBy('id').toArray()
-  const current = snapshots[cursor]
-  if (current && JSON.stringify(current.slides) === JSON.stringify(snapshot.slides)) {
+const appendSnapshot = async (cursor: number, snapshot: ReturnType<typeof capture>, previousIndex = snapshot.index) => {
+  // Read one document plus lightweight keys, never deserialize the entire undo stack.
+  const keys = await db.snapshots.toCollection().primaryKeys()
+  const current = cursor >= 0 && cursor < keys.length ? await db.snapshots.get(keys[cursor]) : undefined
+  if (current && current.viewportSize === snapshot.viewportSize && current.viewportRatio === snapshot.viewportRatio &&
+      JSON.stringify(current.theme) === JSON.stringify(snapshot.theme) && JSON.stringify(current.slides) === JSON.stringify(snapshot.slides)) {
     await db.snapshots.update(current.id, { index: snapshot.index })
-    return { snapshotCursor: cursor, snapshotLength: snapshots.length }
+    return { snapshotCursor: cursor, snapshotLength: keys.length }
   }
-  const retained = snapshots.slice(0, cursor + 1)
-  const removed = snapshots.slice(cursor + 1).map(item => item.id)
-  if (retained.length >= 20) removed.push(retained.shift()!.id)
-  if (retained.length) await db.snapshots.update(retained[retained.length - 1].id, { index: snapshot.index })
+  const retained = keys.slice(0, cursor + 1)
+  const removed = keys.slice(cursor + 1)
+  if (retained.length >= 20) removed.push(retained.shift()!)
+  if (retained.length) await db.snapshots.update(retained[retained.length - 1], { index: previousIndex })
   if (removed.length) await db.snapshots.bulkDelete(removed)
   await db.snapshots.add(snapshot)
   return { snapshotCursor: retained.length, snapshotLength: retained.length + 1 }
@@ -45,31 +53,21 @@ export const useSnapshotStore = defineStore('snapshot', {
     canRedo: state => state.snapshotCursor < state.snapshotLength - 1,
   },
   actions: {
-    setSnapshotCursor(cursor: number) {
-      this.snapshotCursor = cursor
-    },
-    setSnapshotLength(length: number) {
-      this.snapshotLength = length
-    },
-    initSnapshotDatabase() {
-      return enqueue(async () => {
-        const state = await db.transaction('rw', db.snapshots, () => appendSnapshot(this.snapshotCursor, capture()))
-        this.$patch(state)
-      })
-    },
     resetSnapshotDatabase() {
+      const snapshot = capture()
       return enqueue(async () => {
         const state = await db.transaction('rw', db.snapshots, db.writingBoardImgs, async () => {
           await db.snapshots.clear()
           await db.writingBoardImgs.clear()
-          return appendSnapshot(-1, capture())
+          return appendSnapshot(-1, snapshot)
         })
         this.$patch(state)
       })
     },
-    addSnapshot() {
+    addSnapshot(previousSlideIndex?: number) {
+      const snapshot = capture()
       return enqueue(async () => {
-        const state = await db.transaction('rw', db.snapshots, () => appendSnapshot(this.snapshotCursor, capture()))
+        const state = await db.transaction('rw', db.snapshots, () => appendSnapshot(this.snapshotCursor, snapshot, previousSlideIndex))
         this.$patch(state)
       })
     },
@@ -79,7 +77,7 @@ export const useSnapshotStore = defineStore('snapshot', {
       return enqueue(async () => {
         guard()
         const before = capture()
-        const next = { index: Math.min(before.index, slides.length - 1), slides: JSON.parse(JSON.stringify(slides)) as Slide[] }
+        const next = { ...before, index: Math.min(before.index, slides.length - 1), slides: JSON.parse(JSON.stringify(slides)) as Slide[] }
         const state = await db.transaction('rw', db.snapshots, async () => {
           const baseline = await appendSnapshot(this.snapshotCursor, before)
           const final = await appendSnapshot(baseline.snapshotCursor, next)
@@ -94,39 +92,33 @@ export const useSnapshotStore = defineStore('snapshot', {
           await settle()
           // Auto-sized text can normalize its measured height on the first paint.
           // Include that normalization in this batch's final history state.
-          const all = await db.snapshots.orderBy('id').toArray()
-          const latest = all[state.snapshotCursor]
+          const latest = await db.snapshots.toCollection().offset(state.snapshotCursor).first()
           if (latest) await db.snapshots.update(latest.id, capture())
         }
         this.$patch(state)
       })
     },
     unDo() {
-      return enqueue(async () => {
-        if (this.snapshotCursor <= 0) return
-        const cursor = this.snapshotCursor - 1
-        const snapshots = await db.snapshots.orderBy('id').toArray()
-        const snapshot = snapshots[cursor]
-        if (!snapshot) return
-        const store = useSlidesStore()
-        store.setSlides(snapshot.slides)
-        store.updateSlideIndex(Math.min(snapshot.index, snapshot.slides.length - 1))
-        this.snapshotCursor = cursor
-        useMainStore().setActiveElementIdList([])
-      })
+      return this.moveHistory(-1)
     },
     reDo() {
+      return this.moveHistory(1)
+    },
+    moveHistory(offset: -1 | 1) {
       return enqueue(async () => {
-        if (this.snapshotCursor >= this.snapshotLength - 1) return
-        const cursor = this.snapshotCursor + 1
-        const snapshots = await db.snapshots.orderBy('id').toArray()
-        const snapshot = snapshots[cursor]
-        if (!snapshot) return
+        const cursor = this.snapshotCursor + offset
+        if (cursor < 0 || cursor >= this.snapshotLength) return
+        const snapshot = await db.snapshots.toCollection().offset(cursor).first()
+        if (!snapshot?.slides.length) return
         const store = useSlidesStore()
         store.setSlides(snapshot.slides)
-        store.updateSlideIndex(Math.min(snapshot.index, snapshot.slides.length - 1))
+        store.theme = snapshot.theme
+        store.setViewportSize(snapshot.viewportSize)
+        store.setViewportRatio(snapshot.viewportRatio)
+        store.updateSlideIndex(Math.max(0, Math.min(snapshot.index, snapshot.slides.length - 1)))
         this.snapshotCursor = cursor
         useMainStore().setActiveElementIdList([])
+        useMainStore().updateSelectedSlidesIndex([])
       })
     },
   },

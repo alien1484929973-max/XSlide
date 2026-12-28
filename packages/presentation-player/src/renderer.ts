@@ -9,6 +9,7 @@ import type {
   PlayerShadow,
   PlayerSlide,
   PlayerSlideBackground,
+  PlayerTableCell,
 } from './types'
 import { renderPresentationChart, type PlayerChartData, type PlayerChartType } from './chart'
 import { renderPresentationWidget } from './widgets'
@@ -18,7 +19,12 @@ import {
   getPresentationLinePath,
   getPresentationLineRenderPath,
   isExplicitPresentationLink,
+  calculateTableFormulas,
+  formatTableFormulaValue,
+  getHiddenTableCells,
   presentationTableRowHeight,
+  presentationTableText,
+  readTableFormulaText,
 } from '@pptist/presentation-core'
 import { resolvePlayerResourceUrl } from './resources'
 import { PRESENTATION_IMAGE_CLIP_PATHS } from './image'
@@ -483,28 +489,9 @@ const renderLine = (context: ElementRendererContext) => {
   return svg
 }
 
-type TableElementData = PlayerElement & {
-  data?: Array<Array<{
-    text?: string
-    colspan?: number
-    rowspan?: number
-    style?: Record<string, string | number | boolean>
-  }>>
-  colWidths?: number[]
-  cellMinHeight?: number
-  rowHeights?: number[]
-  outline?: PlayerOutline
-  theme?: {
-    color: string
-    rowHeader: boolean
-    rowFooter: boolean
-    colHeader: boolean
-    colFooter: boolean
-  }
-}
-
 const renderTable = (context: ElementRendererContext) => {
-  const element = context.element as TableElementData
+  const { element } = context
+  const doc = context.container.ownerDocument
   const table = context.container.ownerDocument.createElement('table')
   table.className = 'pptist-player-table'
   table.style.width = '100%'
@@ -516,17 +503,9 @@ const renderTable = (context: ElementRendererContext) => {
     colgroup.appendChild(col)
   }
   table.appendChild(colgroup)
-  const rows = element.data || []
-  const hiddenCells = new Set<string>()
-  rows.forEach((row, rowIndex) => row.forEach((cell, colIndex) => {
-    const colspan = cell.colspan || 1
-    const rowspan = cell.rowspan || 1
-    for (let targetRow = rowIndex; targetRow < rowIndex + rowspan; targetRow++) {
-      for (let targetCol = targetRow === rowIndex ? colIndex + 1 : colIndex; targetCol < colIndex + colspan; targetCol++) {
-        hiddenCells.add(`${targetRow}:${targetCol}`)
-      }
-    }
-  }))
+  const rows = (element.data || []) as PlayerTableCell[][]
+  const hiddenCells = getHiddenTableCells(rows)
+  const results = calculateTableFormulas(rows, source => readTableFormulaText(doc, context.sanitizeHtml(source)))
   const themeColor = element.theme?.color || ''
   const themeBase = themeColor ? tinycolor(themeColor) : null
   const themeRows = themeBase
@@ -537,7 +516,7 @@ const renderTable = (context: ElementRendererContext) => {
     const rowHeight = presentationTableRowHeight(element.rowHeights, rowIndex, element.cellMinHeight || 20)
     tr.style.height = `${rowHeight}px`
     for (const [colIndex, cell] of row.entries()) {
-      if (hiddenCells.has(`${rowIndex}:${colIndex}`)) continue
+      if (hiddenCells.has(`${rowIndex}_${colIndex}`)) continue
       const td = context.container.ownerDocument.createElement('td')
       td.colSpan = cell.colspan || 1
       td.rowSpan = cell.rowspan || 1
@@ -549,7 +528,17 @@ const renderTable = (context: ElementRendererContext) => {
       if (style.backcolor) td.style.background = String(style.backcolor)
       const text = context.container.ownerDocument.createElement('div')
       text.className = 'pptist-player-cell-text'
-      text.textContent = cell.text || ''
+      if (cell.formula !== undefined) {
+        const value = results.get(`${rowIndex}_${colIndex}`) ?? null
+        text.textContent = formatTableFormulaValue(value, cell.formulaDecimalPlaces)
+      }
+      else {
+        const content = presentationTableText(doc, context.sanitizeHtml(cell.text || ''))
+        for (const p of content.querySelectorAll('p')) p.style.margin = '0'
+        text.appendChild(content)
+      }
+      text.style.lineHeight = String(style.lineHeight ?? 1.5)
+      text.style.padding = (element.cellPadding || [5, 5, 5, 5]).map(value => `${value}px`).join(' ')
       text.style.minHeight = `${Math.max(0, rowHeight - 4)}px`
       text.style.justifyContent = style.vAlign === 'middle' ? 'center' : style.vAlign === 'bottom' ? 'flex-end' : 'flex-start'
       text.style.color = style.color ? String(style.color) : '#000'

@@ -1,6 +1,36 @@
-import type { Element } from 'pptxtojson'
+import type { Element, TextInset as PptxTextInset } from 'pptxtojson'
 import type { PptxSourceElementMetadata, SlideTransition } from '@pptist/presentation-core'
-import type { PPTElement, TurningMode } from '@/types/slides'
+import type { PPTElement, TextInset, TurningMode } from '@/types/slides'
+
+// Insets belong to the text box, so font auto-fit must not scale them.
+export const importPptxTextInset = ({ t, r, b, l }: PptxTextInset, ratio: number): TextInset =>
+  [t * ratio, r * ratio, b * ratio, l * ratio]
+
+export const fitPptxPage = (width: number, height: number, canvasWidth: number, canvasHeight: number) => {
+  const ratio = Math.min(canvasWidth / width, canvasHeight / height)
+  return {
+    ratio,
+    left: (canvasWidth - width * ratio) / 2,
+    top: (canvasHeight - height * ratio) / 2,
+  }
+}
+
+export const scalePptxTableFonts = (container: HTMLElement, ratio: number) => {
+  for (const run of container.querySelectorAll<HTMLElement>('[style]')) {
+    const size = run.style.fontSize
+    if (size.endsWith('pt')) run.style.fontSize = `${+(parseFloat(size) * ratio).toFixed(3)}px`
+  }
+}
+
+export const pptxMathFallback = (doc: Document, latex: string, text?: string) => {
+  const template = doc.createElement('template')
+  template.innerHTML = text || ''
+  for (const element of template.content.querySelectorAll('script,style')) element.remove()
+  const paragraph = doc.createElement('p')
+  const parts = [template.content.textContent?.trim(), latex?.trim()].filter(Boolean)
+  paragraph.textContent = parts.join(' ') || '［无法读取公式］'
+  return paragraph.outerHTML
+}
 
 export type SourceAwareElement = Element & {
   pptxSource?: PptxSourceElementMetadata
@@ -43,7 +73,7 @@ export const pptxArrowKeypointValues = (
 }
 
 const sourceKindMatchesElement = (source: PptxSourceElementMetadata, element: Element) => {
-  if (source.kind === 'sp' || source.kind === 'cxnSp') return element.type === 'shape' || element.type === 'text'
+  if (source.kind === 'sp' || source.kind === 'cxnSp') return element.type === 'shape' || element.type === 'text' || element.type === 'math'
   if (source.kind === 'pic') return ['image', 'video', 'audio', 'math'].includes(element.type)
   if (source.kind === 'graphicFrame') return ['table', 'chart', 'diagram'].includes(element.type)
   if (source.kind === 'grpSp') return element.type === 'group'
@@ -53,12 +83,22 @@ const sourceKindMatchesElement = (source: PptxSourceElementMetadata, element: El
 export const assignPptxElementSources = (elements: Element[], sources: PptxSourceElementMetadata[]) => {
   const parsedElements = [...elements].sort((left, right) => left.order - right.order) as SourceAwareElement[]
   const unusedSources = new Set(sources)
+  const byId = new Map(sources.map(source => [source.shapeId, source]))
 
+  // Reserve exact matches first. A source-less shape must not take another
+  // element's timing target merely because PowerPoint gave both the same name.
+  for (const element of parsedElements) {
+    const source = byId.get(element.id)
+    if (!source || !unusedSources.has(source) || !sourceKindMatchesElement(source, element)) continue
+    element.pptxSource = source
+    unusedSources.delete(source)
+  }
   for (const element of parsedElements) {
     const parsedName = 'name' in element && typeof element.name === 'string' ? element.name : ''
-    let source = parsedName
-      ? [...unusedSources].find(candidate => candidate.name === parsedName && sourceKindMatchesElement(candidate, element))
-      : undefined
+    let source = element.pptxSource
+    if (!source && parsedName) {
+      source = [...unusedSources].find(candidate => candidate.name === parsedName && sourceKindMatchesElement(candidate, element))
+    }
     if (!source) source = [...unusedSources].find(candidate => sourceKindMatchesElement(candidate, element))
     if (!source) continue
 

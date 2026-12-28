@@ -4,6 +4,8 @@
 项目功能介绍见 [`README_zh.md`](../README_zh.md)，生产部署见
 [`DEPLOYMENT.md`](../DEPLOYMENT.md)。
 
+XSlide 的合并基线、运行方式和实测结果见[上游合并与验收](./upstream-integration.md)。
+
 ## 1. 项目总览
 
 PPTist 是一个 Vue 3 + TypeScript 的 Web 幻灯片编辑器。本 Fork 额外包含：
@@ -33,7 +35,7 @@ PPTist 是一个 Vue 3 + TypeScript 的 Web 幻灯片编辑器。本 Fork 额外
 flowchart LR
   UI["Vue 编辑器 / 移动端"] --> Store["Pinia 状态"]
   Store --> Serialize["serializePresentation / migratePresentation"]
-  Serialize --> JSON["schemaVersion = 5 的文稿 JSON"]
+  Serialize --> JSON["schemaVersion = 6 的文稿 JSON"]
   JSON --> Cloud["Cloud API / PostgreSQL JSONB"]
   JSON --> Adapter["PresentationPlayerCanvas"]
   Adapter --> Player["pptist-presentation-player"]
@@ -197,7 +199,7 @@ PPTist 继续保存 `media.kjxs.site` 公开链接。2026-11-06 已完成真实 
 - `migratePresentation()` 接受旧版本数据并迁移到当前 schema；
 - `applyPresentation()` 将正式文稿安全应用到编辑状态。
 
-当前 `schemaVersion` 为 5，由 `packages/presentation-core/src/types.ts` 定义。正式文稿包含
+当前 `schemaVersion` 为 6，由 `packages/presentation-core/src/types.ts` 定义。正式文稿包含
 标题、画布尺寸、主题、页面和最后播放页。新增持久化字段时必须同时处理：
 
 1. 编辑器类型和默认值；
@@ -207,6 +209,8 @@ PPTist 继续保存 `media.kjxs.site` 公开链接。2026-11-06 已完成真实 
 5. 测试、公共声明和文档。
 
 不要从组件或云服务手工拼装另一种文稿结构。
+
+版本 6 增加页面的 `hidden`、漏斗图 `funnel`，以及表格的 `cellPadding`（上右下左，单位 px）、单元格 `style.lineHeight`、`formula` 和 `formulaDecimalPlaces`（0 至 5）。旧页默认可见，未指定公式的单元格沿用原文，未指定精度时自动显示。缺少 `rowHeights` 时仍回退到 `cellMinHeight`。公式求值及结构编辑后的地址更新由 core 统一处理。
 
 版本 5 的网页组件动画可指定 `target.widgetPart`；缺省时动画作用于整个元素。表格可用
 `rowHeights` 保存各行最小高度，旧数据或缺少的行仍使用 `cellMinHeight`。线条可用
@@ -349,7 +353,9 @@ helper，不应被当作行为规范或单独修补。
 
 ## 8. PPTX 导入
 
-PPTX 导入由两条信息流合并：
+标准版导出的 PPTX 如带有互动原稿，编辑器允许选择恢复原稿或读取外部编辑的版面。两条路径独立，选择原稿不会合并 WPS 后改的文字。纯图版只包含页面图片，保留隐藏状态。组合动画展开时，同批后续成员使用与上一动画同时触发，避免增加点击次数。
+
+普通 PPTX 版面导入合并两条信息流。
 
 - `pptxtojson` 解析可见元素、布局和大部分样式；
 - `packages/presentation-core/src/pptx.ts` 直接读取 OOXML，保留转场、时间节点、Shape ID、
@@ -420,6 +426,8 @@ API、环境变量和生产配置分别见 [`backend/README.md`](../backend/READ
 [`DEPLOYMENT.md`](../DEPLOYMENT.md)。
 
 ## 11. 测试与验收
+
+首次安装或播放器发生变化时，先执行 `npm run build:player`，再执行 `npm run test:editor`。保留完整 Git 历史时，可用 `npm run bench:playback` 比较当前控制器和合并前快照的前进与回退耗时。
 
 按修改范围选择最低验证集：
 

@@ -1,5 +1,6 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { isFullscreen, exitFullscreen } from '@/utils/fullscreen'
+import { openAudienceWindow } from '@/configs/presentationPlayer'
 import useScreening from '@/hooks/useScreening'
 
 export default () => {
@@ -34,5 +35,9 @@ export default () => {
   return {
     fullscreenState,
     manualExitFullscreen,
+    openAudienceView: () => {
+      manualExitFullscreen()
+      openAudienceWindow()
+    },
   }
 }

@@ -21,9 +21,7 @@
         searchLabel="搜索字号"
         autofocus
         @update:value="value => updateTextAttrs({ fontsize: value as string })"
-        :options="fontSizeOptions.map(item => ({
-          label: item, value: item
-        }))"
+        :options="TABLE_FONT_SIZE_OPTIONS"
       >
         <template #icon>
           <i-icon-park-outline:add-text />
@@ -57,25 +55,25 @@
     </ButtonGroup>
 
     <ButtonGroup class="row">
-      <CheckboxButton 
+      <CheckboxButton
         style="flex: 1;"
         :checked="tableTextAttrs.bold"
         v-tooltip="'加粗'"
         @click="updateTextAttrs({ bold: !tableTextAttrs.bold })"
       ><i-icon-park-outline:text-bold /></CheckboxButton>
-      <CheckboxButton 
+      <CheckboxButton
         style="flex: 1;"
         :checked="tableTextAttrs.em"
         v-tooltip="'斜体'"
         @click="updateTextAttrs({ em: !tableTextAttrs.em })"
       ><i-icon-park-outline:text-italic /></CheckboxButton>
-      <CheckboxButton 
+      <CheckboxButton
         style="flex: 1;"
         :checked="tableTextAttrs.underline"
         v-tooltip="'下划线'"
         @click="updateTextAttrs({ underline: !tableTextAttrs.underline })"
       ><i-icon-park-outline:text-underline /></CheckboxButton>
-      <CheckboxButton 
+      <CheckboxButton
         style="flex: 1;"
         :checked="tableTextAttrs.strikethrough"
         v-tooltip="'删除线'"
@@ -83,9 +81,9 @@
       ><i-icon-park-outline:strikethrough /></CheckboxButton>
     </ButtonGroup>
 
-    <RadioGroup 
-      class="row" 
-      button-style="solid" 
+    <RadioGroup
+      class="row"
+      button-style="solid"
       :value="cellAttrs.align"
       @update:value="value => updateTextAttrs({ align: value as TextAlign })"
     >
@@ -95,9 +93,9 @@
       <RadioButton value="justify" v-tooltip="'两端对齐'" style="flex: 1;"><i-icon-park-outline:align-text-both /></RadioButton>
     </RadioGroup>
 
-    <RadioGroup 
-      class="row" 
-      button-style="solid" 
+    <RadioGroup
+      class="row"
+      button-style="solid"
       :value="cellAttrs.vAlign"
       @update:value="value => updateTextAttrs({ vAlign: value as TextAlignVertical })"
     >
@@ -108,6 +106,26 @@
 
     <Divider />
 
+    <div class="row">
+      <div style="width: 40%;">行间距：</div>
+      <Select
+        style="width: 60%;"
+        :value="cellAttrs.lineHeight"
+        :options="lineHeightOptions.map(item => ({
+          label: item + '倍', value: item
+        }))"
+        @update:value="value => updateTextAttrs({ lineHeight: value as number })"
+      >
+        <template #icon><i-icon-park-outline:row-height /></template>
+      </Select>
+    </div>
+
+    <Divider />
+
+    <div class="row">
+      <div style="width: 40%;">单元格内距：</div>
+      <NumberInput style="width: 60%;" :value="cellPadding" :min="0" :max="50" @update:value="updateCellPadding" />
+    </div>
     <ElementOutline :fixed="true" />
 
     <Divider />
@@ -146,35 +164,35 @@
     <div class="row theme-switch">
       <div style="width: 40%;">启用主题表格：</div>
       <div class="switch-wrapper" style="width: 60%;">
-        <Switch 
-          :value="hasTheme" 
-          @update:value="value => toggleTheme(value)" 
+        <Switch
+          :value="hasTheme"
+          @update:value="value => toggleTheme(value)"
         />
       </div>
     </div>
 
     <template v-if="theme">
       <div class="row">
-        <Checkbox 
-          @update:value="value => updateTheme({ rowHeader: value })" 
-          :value="theme.rowHeader" 
+        <Checkbox
+          @update:value="value => updateTheme({ rowHeader: value })"
+          :value="theme.rowHeader"
           style="flex: 1;"
         >标题行</Checkbox>
-        <Checkbox 
-          @update:value="value => updateTheme({ rowFooter: value })" 
-          :value="theme.rowFooter" 
+        <Checkbox
+          @update:value="value => updateTheme({ rowFooter: value })"
+          :value="theme.rowFooter"
           style="flex: 1;"
         >汇总行</Checkbox>
       </div>
       <div class="row">
-        <Checkbox 
-          @update:value="value => updateTheme({ colHeader: value })" 
-          :value="theme.colHeader" 
+        <Checkbox
+          @update:value="value => updateTheme({ colHeader: value })"
+          :value="theme.colHeader"
           style="flex: 1;"
         >第一列</Checkbox>
-        <Checkbox 
-          @update:value="value => updateTheme({ colFooter: value })" 
-          :value="theme.colFooter" 
+        <Checkbox
+          @update:value="value => updateTheme({ colFooter: value })"
+          :value="theme.colFooter"
           style="flex: 1;"
         >最后一列</Checkbox>
       </div>
@@ -191,6 +209,11 @@
         </Popover>
       </div>
     </template>
+
+    <template v-if="selectedCells.length === 1">
+      <Divider />
+      <TableFormulaPanel />
+    </template>
   </div>
 </template>
 
@@ -199,16 +222,18 @@ import { computed, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useMainStore, useSlidesStore } from '@/store'
 import type { PPTTableElement, TableCell, TableCellStyle, TableTheme, TextAlign, TextAlignVertical } from '@/types/slides'
-import { FONTS } from '@/configs/font'
+import { FONTS, TABLE_FONT_SIZE_OPTIONS } from '@/configs/font'
 import emitter, { EmitterEvents, type TableCommand } from '@/utils/emitter'
 import useHistorySnapshot from '@/hooks/useHistorySnapshot'
 
-import ElementOutline from '../common/ElementOutline.vue'
+import ElementOutline from '../../common/ElementOutline.vue'
+import TableFormulaPanel from './TableFormulaPanel.vue'
 import ColorButton from '@/components/ColorButton.vue'
 import TextColorButton from '@/components/TextColorButton.vue'
 import CheckboxButton from '@/components/CheckboxButton.vue'
 import ColorPicker from '@/components/ColorPicker/index.vue'
 import Divider from '@/components/Divider.vue'
+import NumberInput from '@/components/NumberInput.vue'
 import Switch from '@/components/Switch.vue'
 import Checkbox from '@/components/Checkbox.vue'
 import Button from '@/components/Button.vue'
@@ -224,10 +249,8 @@ const slidesStore = useSlidesStore()
 const { handleElement, handleElementId, tableTextAttrs, selectedTableCells: selectedCells } = storeToRefs(useMainStore())
 const themeColor = computed(() => slidesStore.theme.themeColors[0])
 
-const fontSizeOptions = [
-  '12px', '14px', '16px', '18px', '20px', '22px', '24px', '28px', '32px',
-]
-
+const lineHeightOptions = [0.9, 1.0, 1.15, 1.2, 1.4, 1.5, 1.8, 2.0, 2.5, 3.0]
+const cellPadding = computed(() => handleElement.value?.type === 'table' ? handleElement.value.cellPadding?.[0] ?? 5 : 5)
 const cellAttrs = computed(() => {
   const [row, col] = (selectedCells.value[0] || '0_0').split('_').map(Number)
   const style = handleElement.value?.type === 'table' ? handleElement.value.data[row]?.[col]?.style : undefined
@@ -235,6 +258,7 @@ const cellAttrs = computed(() => {
     backcolor: style?.backcolor || '',
     align: style?.align || 'left',
     vAlign: style?.vAlign || 'top',
+    lineHeight: style?.lineHeight ?? 1.5,
   }
 })
 
@@ -243,7 +267,7 @@ const hasTheme = ref(false)
 
 watch(handleElement, () => {
   if (!handleElement.value || handleElement.value.type !== 'table') return
-  
+
   theme.value = handleElement.value.theme
   hasTheme.value = !!theme.value
 }, { deep: true, immediate: true })
@@ -257,7 +281,7 @@ const updateElement = (props: Partial<PPTTableElement>) => {
 
 // 设置单元格内容文本样式
 const updateTextAttrs = (textAttrProp: Partial<TableCellStyle>) => {
-  if (!('backcolor' in textAttrProp || 'align' in textAttrProp || 'vAlign' in textAttrProp)) {
+  if (!('backcolor' in textAttrProp || 'align' in textAttrProp || 'vAlign' in textAttrProp || 'lineHeight' in textAttrProp)) {
     emitter.emit(EmitterEvents.TABLE_TEXT_COMMAND, { targetId: handleElementId.value, attrs: textAttrProp })
     return
   }
@@ -274,6 +298,10 @@ const updateTextAttrs = (textAttrProp: Partial<TableCellStyle>) => {
     }
   }
   updateElement({ data })
+}
+
+const updateCellPadding = (value: number) => {
+  if (value !== cellPadding.value) updateElement({ cellPadding: [value, value, value, value] })
 }
 
 // 更新表格主题：主题色、标题行、汇总行、第一列、最后一列

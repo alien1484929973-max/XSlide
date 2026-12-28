@@ -102,16 +102,13 @@ export const migratePresentation = (input: unknown): PresentationContent => {
 export const applyPresentation = (input: PresentationContent | unknown) => {
   const content = migratePresentation(input)
   const slidesStore = useSlidesStore()
-  const width = Number(content.width) || 1000
-  const height = Number(content.height) || 562.5
-  const maxIndex = Math.max(0, content.slides.length - 1)
-
+  // migratePresentation already returns a detached and bounded document.
   slidesStore.$patch({
-    title: content.title || '未命名演示文稿',
-    theme: cloneSerializable(content.theme || defaultTheme),
-    slides: cloneSerializable(content.slides),
-    slideIndex: Math.min(Math.max(Number(content.lastSlideIndex) || 0, 0), maxIndex),
-    viewportSize: width,
-    viewportRatio: height / width,
+    title: content.title,
+    theme: content.theme,
+    slides: content.slides,
+    slideIndex: content.lastSlideIndex,
+    viewportSize: content.width,
+    viewportRatio: content.height / content.width,
   })
 }

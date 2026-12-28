@@ -7,6 +7,7 @@
 </template>
 
 <script lang="ts" setup>
+import { startPresentationSession } from '@/configs/presentationPlayer'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { KEYS } from '@/configs/hotkey'
 import useScreening from '@/hooks/useScreening'
@@ -15,6 +16,7 @@ import AudienceView from './AudienceView.vue'
 import BaseView from './BaseView.vue'
 import PresenterView from './PresenterView.vue'
 
+startPresentationSession()
 const isAudienceMode = new URLSearchParams(window.location.search).get('mode') === 'audience'
 
 const viewMode = ref<'base' | 'presenter'>('base')
@@ -23,14 +25,7 @@ const changeViewMode = (mode: 'base' | 'presenter') => {
   viewMode.value = mode
 }
 
-const { exitScreening: _exitScreening } = useScreening()
-
-const syncChannel = !isAudienceMode ? new BroadcastChannel('pptist-audience-sync') : null
-
-const exitScreening = () => {
-  syncChannel?.postMessage({ type: 'EXIT' })
-  _exitScreening()
-}
+const { exitScreening } = useScreening()
 
 // 快捷键退出放映（观众视图中 ESC 不响应，由用户直接关闭窗口）
 const keydownListener = (e: KeyboardEvent) => {
@@ -43,7 +38,6 @@ onMounted(() => {
 })
 onUnmounted(() => {
   if (!isAudienceMode) document.removeEventListener('keydown', keydownListener)
-  syncChannel?.close()
 })
 </script>
 

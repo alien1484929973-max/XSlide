@@ -1,8 +1,9 @@
+import { presentationTableText } from '@pptist/presentation-core'
 import { DOMParser, DOMSerializer, Schema, type Mark, type Node } from 'prosemirror-model'
-import { EditorState } from 'prosemirror-state'
+import type { EditorState } from 'prosemirror-state'
 import { closeHistory } from 'prosemirror-history'
 import { nodes } from 'prosemirror-schema-basic'
-import type { TableCell, TableCellStyle } from '@/types/slides'
+import type { TableCellStyle } from '@/types/slides'
 import marks from './schema/marks'
 
 export const tableSchema = new Schema({
@@ -38,8 +39,7 @@ export const tableSchema = new Schema({
 })
 
 export const parseTableText = (html: string) => {
-  const container = document.createElement('div')
-  container.innerHTML = html
+  const container = presentationTableText(document, html)
   return DOMParser.fromSchema(tableSchema).parse(container, { preserveWhitespace: 'full' })
 }
 
@@ -123,10 +123,4 @@ export const setTableTextAttrs = (state: EditorState, attrs: Partial<TableTextAt
     }
   }
   return tr
-}
-
-export const updateTableCellTextAttrs = (cell: TableCell, attrs: Partial<TableTextAttrs>) => {
-  const state = EditorState.create({ doc: parseTableText(cell.text) })
-  cell.text = serializeTableText(state.apply(setTableTextAttrs(state, attrs, true)).doc)
-  cell.style = { ...cell.style, ...attrs }
 }

@@ -1,4 +1,5 @@
 import JSZip from 'jszip'
+import { PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH } from './pptxPackage'
 import type {
   AnimationDirection,
   AnimationTimeline,
@@ -20,6 +21,7 @@ export interface PptxSourceElementMetadata extends PptxElementSource {
 }
 
 export interface PptxSlideMetadata {
+  hidden?: boolean
   sourceElements: PptxSourceElementMetadata[]
   transition?: SlideTransition
   animationTimeline?: AnimationTimeline
@@ -27,6 +29,8 @@ export interface PptxSlideMetadata {
 
 export interface PptxImportMetadata {
   slides: PptxSlideMetadata[]
+  hasEmbeddedSource: boolean
+  incomplete?: boolean
 }
 
 export interface PptxXmlRuntime {
@@ -439,24 +443,74 @@ const parseXml = (source: string, xmlRuntime: PptxXmlRuntime) => {
   return document
 }
 
+// PowerPoint can reorder pages without renaming the slide parts. Keep this order
+// aligned with pptxtojson so hidden pages, shape IDs and timings stay together.
+const orderedSlideFiles = async (zip: JSZip, xmlRuntime: PptxXmlRuntime) => {
+  const presentation = zip.file('ppt/presentation.xml')
+  if (!presentation) {
+    // Minimal slide-only archives have no presentation manifest.
+    return Object.keys(zip.files)
+      .filter(path => /^ppt\/slides\/slide\d+\.xml$/.test(path))
+      .sort((left, right) => finiteNumber(/slide(\d+)\.xml$/.exec(left)?.[1]) - finiteNumber(/slide(\d+)\.xml$/.exec(right)?.[1]))
+  }
+  const document = parseXml(await presentation.async('string'), xmlRuntime)
+  const list = elementChildren(document.documentElement).find(node => node.localName === 'sldIdLst')
+  const ids = list ? elementChildren(list).filter(node => node.localName === 'sldId') : []
+  if (!ids.length) return []
+
+  const relationships = zip.file('ppt/_rels/presentation.xml.rels')
+  if (!relationships) throw new Error('Missing presentation relationships')
+  const rels = parseXml(await relationships.async('string'), xmlRuntime)
+  const paths = new Map<string, string>()
+  for (const rel of elementChildren(rels.documentElement)) {
+    const target = rel.getAttribute('Target')?.replace(/\\/g, '/')
+    const id = rel.getAttribute('Id')
+    if (!id || !target || !rel.getAttribute('Type')?.endsWith('/slide') || rel.getAttribute('TargetMode') === 'External') continue
+    const parts = target.startsWith('/') ? [] : ['ppt']
+    for (const part of target.split('/')) {
+      if (!part || part === '.') continue
+      if (part === '..') parts.pop()
+      else parts.push(part)
+    }
+    paths.set(id, parts.join('/'))
+  }
+  return ids.map(node => {
+    const id = node.getAttribute('r:id') || node.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id')
+    const path = id && paths.get(id)
+    if (!path) throw new Error('Missing slide relationship')
+    return path
+  })
+}
+
 export const parsePptxImportMetadata = async (
   file: ArrayBuffer,
   xmlRuntime: PptxXmlRuntime = browserXmlRuntime(),
 ): Promise<PptxImportMetadata> => {
   const zip = await JSZip.loadAsync(file)
-  const slideFiles = Object.keys(zip.files)
-    .filter(path => /^ppt\/slides\/slide\d+\.xml$/.test(path))
-    .sort((left, right) => finiteNumber(/slide(\d+)\.xml$/.exec(left)?.[1]) - finiteNumber(/slide(\d+)\.xml$/.exec(right)?.[1]))
+  const hasEmbeddedSource = Boolean(zip.file(PPTIST_PPTX_EMBEDDED_DOCUMENT_PATH))
+  const slideFiles = await orderedSlideFiles(zip, xmlRuntime).catch(() => null)
+  // Allow recovery of an embedded source even if the Office part is damaged.
+  if (!slideFiles) return { slides: [], hasEmbeddedSource, incomplete: true }
 
+  let incomplete = false
   const slides = await Promise.all(slideFiles.map(async (path, slideIndex): Promise<PptxSlideMetadata> => {
-    const xml = await zip.file(path)!.async('string')
-    const document = parseXml(xml, xmlRuntime)
-    return {
-      sourceElements: parseSourceElements(document, slideIndex),
-      transition: parseTransition(document),
-      animationTimeline: parseTimeline(document, xmlRuntime),
+    try {
+      const file = zip.file(path)
+      if (!file) throw new Error('Missing slide')
+      const document = parseXml(await file.async('string'), xmlRuntime)
+      const show = getAttribute(document.documentElement, 'show')?.trim().toLowerCase()
+      return {
+        hidden: show === '0' || show === 'false' || show === 'off' || undefined,
+        sourceElements: parseSourceElements(document, slideIndex),
+        transition: parseTransition(document),
+        animationTimeline: parseTimeline(document, xmlRuntime),
+      }
+    }
+    catch {
+      incomplete = true
+      return { sourceElements: [] }
     }
   }))
 
-  return { slides }
+  return { slides, hasEmbeddedSource, incomplete: incomplete || undefined }
 }

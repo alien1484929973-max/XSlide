@@ -83,6 +83,8 @@ import {
   parsePlayerDocument,
   readPlayerDocument,
   type PlayerDocument,
+  type PlayerChartType,
+  type PlayerNavigation,
   type PlayerResourceReport,
   type PlayerWidgetPlaybackEvent,
   type PlayerWidgetStateStore,
@@ -90,9 +92,16 @@ import {
 
 const source = '{"width":1000,"height":562.5,"slides":[]}'
 const presentation: PlayerDocument = parsePlayerDocument(source)
+const funnel: PlayerChartType = 'funnel'
+const hidden: PlayerDocument = { schemaVersion: 6, width: 1000, height: 562.5, slides: [
+  { id: 'optional', hidden: true, elements: [] },
+] }
+void [funnel, hidden]
 const report: PlayerResourceReport = analyzePresentationResources(presentation)
 const pending: Promise<PlayerDocument> = readPlayerDocument(new Blob([source]))
-const player = createPresentationPlayer(document.createElement('div'), source)
+const player = createPresentationPlayer(document.createElement('div'), source, {
+  onNavigationStart: (intent: PlayerNavigation) => void intent.from.stepIndex,
+})
 const widgetStateStore: PlayerWidgetStateStore = {
   get: key => sessionStorage.getItem(key),
   set: (key, value) => sessionStorage.setItem(key, JSON.stringify(value)),

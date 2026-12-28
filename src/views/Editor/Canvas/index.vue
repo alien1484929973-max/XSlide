@@ -2,6 +2,7 @@
   <div 
     class="canvas" 
     ref="canvasRef"
+    @pointerdown.capture="stopPreview"
     @wheel="$event => handleMousewheelCanvas($event)"
     @mousedown="$event => handleClickBlankArea($event)"
     @dblclick="$event => handleDblClick($event)"
@@ -27,6 +28,7 @@
       }"
     >
       <div class="operates">
+        <GuideLines v-if="showGuideLines" :interactive="!spaceKeyState && !creatingElement && !creatingCustomShape && !clipingImageElementId" />
         <LineConnectionPoint
           v-if="lineConnectionPoint"
           :x="lineConnectionPoint.x * canvasScale"
@@ -157,6 +159,7 @@ import { removeAllRanges } from '@/utils/selection'
 import { groupElementsForRender } from '@/utils/elementGroup'
 import { KEYS } from '@/configs/hotkey'
 
+import useAnimationPreview from './hooks/useAnimationPreview'
 import useViewportSize from './hooks/useViewportSize'
 import useMouseSelection from './hooks/useMouseSelection'
 import useDrop from './hooks/useDrop'
@@ -183,6 +186,7 @@ import MouseSelection from './MouseSelection.vue'
 import ViewportBackground from './ViewportBackground.vue'
 import ElementFloatLayer from './ElementFloatLayer/index.vue'
 import AlignmentLine from './AlignmentLine.vue'
+import GuideLines from './GuideLines.vue'
 import LineConnectionPoint from './LineConnectionPoint.vue'
 import Ruler from './Ruler.vue'
 import ElementCreateSelection from './ElementCreateSelection.vue'
@@ -192,6 +196,7 @@ import Operate from './Operate/index.vue'
 import LinkDialog from './LinkDialog.vue'
 import Modal from '@/components/Modal.vue'
 import message from '@/utils/message'
+import modal from '@/utils/modal'
 
 const mainStore = useMainStore()
 const {
@@ -201,6 +206,8 @@ const {
   hiddenElementIdList,
   editorAreaFocus,
   gridLineSize,
+  showGuideLines,
+  clipingImageElementId,
   showRuler,
   showBubbleMenu,
   creatingElement,
@@ -222,6 +229,7 @@ watch(handleElementId, () => {
 })
 
 const { elementList } = useCanvasElementList(currentSlide)
+const { stopPreview } = useAnimationPreview(viewportRef, elementList)
 const renderItems = computed(() => groupElementsForRender(elementList.value))
 
 const canvasRef = useTemplateRef<HTMLElement>('canvasRef')
@@ -359,39 +367,50 @@ const contextmenus = (): ContextmenuItem[] => {
       handler: selectAllElements,
     },
     {
+      text: '网格与参考线',
+      handler: () => mainStore.setGridLineSize(gridLineSize.value ? 0 : 50),
+      children: [
+        {
+          text: '无网格',
+          subText: gridLineSize.value === 0 ? '√' : '',
+          handler: () => mainStore.setGridLineSize(0),
+        },
+        {
+          text: '网格（小）',
+          subText: gridLineSize.value === 25 ? '√' : '',
+          handler: () => mainStore.setGridLineSize(25),
+        },
+        {
+          text: '网格（中）',
+          subText: gridLineSize.value === 50 ? '√' : '',
+          handler: () => mainStore.setGridLineSize(50),
+        },
+        {
+          text: '网格（大）',
+          subText: gridLineSize.value === 100 ? '√' : '',
+          handler: () => mainStore.setGridLineSize(100),
+        },
+        { divider: true },
+        {
+          text: '参考线',
+          subText: showGuideLines.value ? '√' : '',
+          handler: () => mainStore.setGuideLinesState(!showGuideLines.value),
+        },
+      ],
+    },
+    {
       text: '标尺',
       subText: showRuler.value ? '√' : '',
       handler: toggleRuler,
     },
     {
-      text: '网格线',
-      handler: () => mainStore.setGridLineSize(gridLineSize.value ? 0 : 50),
-      children: [
-        {
-          text: '无',
-          subText: gridLineSize.value === 0 ? '√' : '',
-          handler: () => mainStore.setGridLineSize(0),
-        },
-        {
-          text: '小',
-          subText: gridLineSize.value === 25 ? '√' : '',
-          handler: () => mainStore.setGridLineSize(25),
-        },
-        {
-          text: '中',
-          subText: gridLineSize.value === 50 ? '√' : '',
-          handler: () => mainStore.setGridLineSize(50),
-        },
-        {
-          text: '大',
-          subText: gridLineSize.value === 100 ? '√' : '',
-          handler: () => mainStore.setGridLineSize(100),
-        },
-      ],
-    },
-    {
-      text: '重置当前页',
-      handler: deleteAllElements,
+      text: '重置本页',
+      handler: async () => {
+        const slide = currentSlide.value
+        if (!slide.elements.length) return
+        const confirmed = await modal.confirm(`清空本页的全部元素？`, { title: '重置本页' })
+        if (confirmed && currentSlide.value.id === slide.id) deleteAllElements()
+      },
     },
     {
       text: '气泡菜单',

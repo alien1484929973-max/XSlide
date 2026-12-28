@@ -136,7 +136,7 @@ test('local HTTP runtime rejects foreign origins, missing agent tokens and path 
   await writeFile(join(frontendDirectory, 'index.html'), '<html><head></head><body>Editor</body></html>')
   const server = await startLocalServer({ dataDirectory: join(directory, 'data'), frontendDirectory, port: 0 })
   t.after(async () => {
-    await server.close(); await rm(directory, { recursive: true, force: true }) 
+    await server.close(); await rm(directory, { recursive: true, force: true })
   })
   const request = (path, init) => fetch(`${server.url}${path}`, init)
   const authorization = { Authorization: `Bearer ${server.token}` }
@@ -145,7 +145,7 @@ test('local HTTP runtime rejects foreign origins, missing agent tokens and path 
   assert.equal((await request('/api/agent/health', { headers: { ...authorization, Origin: 'https://evil.example' } })).status, 403)
   const foreignHostStatus = await new Promise((done, reject) => {
     const req = httpRequest(`${server.url}/api/agent/health`, { headers: { ...authorization, Host: 'evil.example' } }, res => {
-      res.resume(); done(res.statusCode) 
+      res.resume(); done(res.statusCode)
     })
     req.on('error', reject)
     req.end()

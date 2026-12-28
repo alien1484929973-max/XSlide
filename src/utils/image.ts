@@ -8,42 +8,16 @@ interface ImageSize {
  * @param src 图片地址
  */
 export const getImageSize = (src: string): Promise<ImageSize> => {
-  return new Promise(resolve => {
-    const img = document.createElement('img')
-    img.src = src
-    img.style.opacity = '0'
-    document.body.appendChild(img)
-
+  return new Promise((resolve, reject) => {
+    // Read intrinsic dimensions without adding an invisible image to the editor.
+    const img = new Image()
     img.onload = () => {
-      const imgWidth = img.clientWidth
-      const imgHeight = img.clientHeight
-    
-      img.onload = null
-      img.onerror = null
-
-      document.body.removeChild(img)
-
-      resolve({ width: imgWidth, height: imgHeight })
+      const { naturalWidth: width, naturalHeight: height } = img
+      if (width && height) resolve({ width, height })
+      else reject(new Error('无法读取图片尺寸'))
     }
-
-    img.onerror = () => {
-      img.onload = null
-      img.onerror = null
-    }
-  })
-}
-
-/**
- * 读取图片文件的dataURL
- * @param file 图片文件
- */
-export const getImageDataURL = (file: File): Promise<string> => {
-  return new Promise(resolve => {
-    const reader = new FileReader()
-    reader.addEventListener('load', () => {
-      resolve(reader.result as string)
-    })
-    reader.readAsDataURL(file)
+    img.onerror = () => reject(new Error('图片加载失败'))
+    img.src = src
   })
 }
 

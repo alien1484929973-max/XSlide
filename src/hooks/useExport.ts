@@ -3,11 +3,12 @@ import { storeToRefs } from 'pinia'
 import { saveAs } from 'file-saver'
 import pptxgen from 'pptxgenjs'
 import tinycolor from 'tinycolor2'
-import { analyzePresentationResources } from 'pptist-presentation-player'
+import { analyzePresentationResources, getChartOption } from 'pptist-presentation-player'
 import { presentationTableRowHeight } from '@pptist/presentation-core'
 import { toPng, toJpeg } from 'html-to-image'
 import { useSlidesStore } from '@/store'
-import type { PPTElementOutline, PPTElementShadow, PPTElementLink, Slide } from '@/types/slides'
+import { CLIPPATHS, ClipPathTypes } from '@/configs/imageClip'
+import type { PPTElementOutline, PPTElementShadow, PPTElementLink, Slide, TextInset } from '@/types/slides'
 import { getElementRange, getLineElementPath, getTableSubThemeColor } from '@/utils/element'
 import { type AST, toAST } from '@/utils/htmlParser'
 import { type SvgPoints, toPoints } from '@/utils/svgPathParser'
@@ -16,21 +17,29 @@ import { svg2Base64 } from '@/utils/svg2Base64'
 import { ExportImageDownloadError, preloadExportImages } from '@/utils/exportImage'
 import message from '@/utils/message'
 import { serializePresentation } from '@/utils/presentation'
-import { postProcessPptxExport, pptistPptxObjectName } from '@/utils/pptxExport'
+import { exportPptxTextMargin, postProcessPptxExport, pptistPptxObjectName, renderPptxChartImage } from '@/utils/pptxExport'
 import { parseTableText, serializeTableText } from '@/utils/prosemirror/table'
+import { getHiddenTableCells, getTableDisplayData } from '@/utils/table'
 
 import BaseLatexElement from '@/views/components/element/LatexElement/BaseLatexElement.vue'
 import BaseShapeElement from '@/views/components/element/ShapeElement/BaseShapeElement.vue'
 
-interface ExportImageConfig {
-  quality: number
-  width: number
-  fontEmbedCSS?: string
+// Wait for the preview DOM and fonts, then restore any temporary SVG changes.
+const captureSlide = async (node: HTMLElement, format: string, quality: number, ignoreWebfont = false) => {
+  const spans = [...node.querySelectorAll('foreignObject [xmlns]')].map(span => [span, span.getAttribute('xmlns')!] as const)
+  try {
+    for (const [span] of spans) span.removeAttribute('xmlns')
+    const capture = format === 'png' ? toPng : toJpeg
+    return await capture(node, { quality, width: 1600, fontEmbedCSS: ignoreWebfont ? '' : undefined })
+  }
+  finally {
+    for (const [span, value] of spans) span.setAttribute('xmlns', value)
+  }
 }
 
 export default () => {
   const slidesStore = useSlidesStore()
-  const { slides, theme, viewportRatio, title, viewportSize } = storeToRefs(slidesStore)
+  const { theme, viewportRatio, title, viewportSize } = storeToRefs(slidesStore)
 
   const defaultFontSize = 16
 
@@ -57,73 +66,56 @@ export default () => {
     }
   }
 
-  // 导出图片
-  const exportImage = (domRef: HTMLElement, format: string, quality: number, ignoreWebfont = true) => {
+  const exportImage = async (domRef: HTMLElement, format: string, quality: number, ignoreWebfont = true) => {
+    if (exporting.value) return
     exporting.value = true
-    const toImage = format === 'png' ? toPng : toJpeg
-
-    const foreignObjectSpans = domRef.querySelectorAll('foreignObject [xmlns]')
-    foreignObjectSpans.forEach(spanRef => spanRef.removeAttribute('xmlns'))
-
-    setTimeout(() => {
-      const config: ExportImageConfig = {
-        quality,
-        width: 1600,
-      }
-
-      if (ignoreWebfont) config.fontEmbedCSS = ''
-
-      toImage(domRef, config).then(dataUrl => {
-        exporting.value = false
-        saveAs(dataUrl, `${title.value}.${format}`)
-      }).catch(() => {
-        exporting.value = false
-        message.error('导出图片失败')
-      })
-    }, 200)
+    try {
+      await document.fonts.ready
+      saveAs(await captureSlide(domRef, format, quality, ignoreWebfont), `${title.value}.${format}`)
+    }
+    catch {
+      message.error('导出图片失败')
+    }
+    finally {
+      exporting.value = false
+    }
   }
 
-  // 导出图片版PPTX
-  const exportImagePPTX = (domRefs: NodeListOf<Element>) => {
+  const exportImagePPTX = async (domRefs: NodeListOf<Element>, _slides: Slide[]) => {
+    if (exporting.value) return
+    if (!_slides.length || domRefs.length !== _slides.length) {
+      message.error('请确认要导出的幻灯片已加载')
+      return
+    }
     exporting.value = true
-    
-    setTimeout(() => {
+    try {
+      await document.fonts.ready
       const pptx = new pptxgen()
       setPPTXLayout(pptx)
-
-      const config: ExportImageConfig = {
-        quality: 1,
-        width: 1600,
-      }
-
-      const promiseArr = []
-      for (const domRef of domRefs) {
-        const foreignObjectSpans = domRef.querySelectorAll('foreignObject [xmlns]')
-        foreignObjectSpans.forEach(spanRef => spanRef.removeAttribute('xmlns'))
-
-        const promiseFunc = () => toJpeg((domRef as HTMLElement), config)
-        promiseArr.push(promiseFunc)
-      }
-
-      Promise.all(promiseArr.map(func => func())).then(imgs => {
-        for (const data of imgs) {
-          const pptxSlide = pptx.addSlide()
-          pptxSlide.addImage({
-            data,
-            x: 0,
-            y: 0,
+      // Bound decoded canvases to two pages, preserving the requested order.
+      for (let i = 0; i < domRefs.length; i += 2) {
+        const batch = [domRefs[i], domRefs[i + 1]].filter(Boolean)
+        const images = await Promise.all(batch.map(node => captureSlide(node as HTMLElement, 'jpeg', 1)))
+        for (const [offset, data] of images.entries()) {
+          const slide = pptx.addSlide()
+          if (_slides[i + offset].hidden) slide.hidden = true
+          slide.addImage({
+            data, x: 0, y: 0,
             w: viewportSize.value / ratioPx2Inch.value,
             h: viewportSize.value * viewportRatio.value / ratioPx2Inch.value,
           })
         }
-        pptx.writeFile({ fileName: `${title.value}.pptx` }).then(() => exporting.value = false)
-      }).catch(() => {
-        exporting.value = false
-        message.error('导出失败')
-      })
-    }, 200)
+      }
+      await pptx.writeFile({ fileName: `${title.value}.pptx` })
+    }
+    catch {
+      message.error('导出失败')
+    }
+    finally {
+      exporting.value = false
+    }
   }
-  
+
   // 导出pptist文件（特有 .pptist 后缀文件）
   const exportSpecificFile = (_slides: Slide[]) => {
     const json = {
@@ -167,6 +159,12 @@ export default () => {
   }
 
   type FormatColor = ReturnType<typeof formatColor>
+
+  const formatFontFace = (family: string) => {
+    const quoted = family.trim().match(/^"((?:\\.|[^"\\])*)"|^'((?:\\.|[^'\\])*)'/)
+    const name = quoted ? (quoted[1] ?? quoted[2]).replace(/\\(["'\\])/g, '$1') : family.split(',')[0].trim()
+    return name.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  }
 
   // 将HTML字符串格式化为pptxgenjs所需的格式
   // 核心思路：将HTML字符串按样式分片平铺，每个片段需要继承祖先元素的样式信息，遇到块级元素需要换行
@@ -216,6 +214,12 @@ export default () => {
                 else if (hasGradient && (key === 'background-clip' || key === '-webkit-background-clip' || (key === 'color' && value === 'transparent'))) {
                   continue
                 }
+                else if (key === 'font-family') {
+                  const template = document.createElement('template')
+                  template.innerHTML = `<span style="${styleAttr.value.replace(/"/g, '&quot;')}"></span>`
+                  const family = (template.content.firstElementChild as HTMLElement).style.fontFamily
+                  if (family) styleObj[key] = family
+                }
                 else styleObj[key] = value
               }
             }
@@ -264,7 +268,7 @@ export default () => {
           const options: pptxgen.TextPropsOptions = {}
 
           if (styleObj['font-size']) {
-            options.fontSize = parseInt(styleObj['font-size']) / ratioPx2Pt.value
+            options.fontSize = parseFloat(styleObj['font-size']) / ratioPx2Pt.value
           }
           if (styleObj['color']) {
             options.color = formatColor(styleObj['color']).color
@@ -301,7 +305,7 @@ export default () => {
           if (styleObj['text-align']) options.align = styleObj['text-align'] as pptxgen.HAlign
           if (styleObj['font-weight']) options.bold = styleObj['font-weight'] === 'bold'
           if (styleObj['font-style']) options.italic = styleObj['font-style'] === 'italic'
-          if (styleObj['font-family']) options.fontFace = styleObj['font-family']
+          if (styleObj['font-family']) options.fontFace = formatFontFace(styleObj['font-family'])
           if (styleObj['href']) options.hyperlink = { url: styleObj['href'] }
 
           if (bulletFlag && styleObj['list-type'] === 'ol') {
@@ -459,18 +463,6 @@ export default () => {
     }
   }
 
-  // 获取超链接配置
-  const getLinkOption = (link: PPTElementLink): pptxgen.HyperlinkProps | null => {
-    const { type, target } = link
-    if (type === 'web') return { url: target }
-    if (type === 'slide') {
-      const index = slides.value.findIndex(slide => slide.id === target)
-      if (index !== -1) return { slide: index + 1 }
-    }
-
-    return null
-  }
-
   // 判断是否为SVG图片地址
   const isSVGImage = (url: string) => /^data:image\/svg\+xml(?:;[^,]*)?,/i.test(url)
 
@@ -503,6 +495,18 @@ export default () => {
 
   // 导出PPTX文件
   const buildPPTX = async (_slides: Slide[], masterOverwrite: boolean, ignoreMedia: boolean) => {
+    const embeddedPresentation = serializePresentation()
+    const serializedSlides = new Map(embeddedPresentation.slides.map(slide => [slide.id, slide]))
+    _slides = _slides.map(slide => serializedSlides.get(slide.id) || slide)
+    embeddedPresentation.slides = _slides
+    embeddedPresentation.lastSlideIndex = 0
+    // Exporting a single slide or a range changes the page numbers of internal links.
+    const pageNumbers = new Map(_slides.map((slide, index) => [slide.id, index + 1]))
+    const getLinkOption = (link: PPTElementLink): pptxgen.HyperlinkProps | null => {
+      if (link.type === 'web') return { url: link.target }
+      const page = pageNumbers.get(link.target)
+      return page ? { slide: page } : null
+    }
     const exportImages = await preloadExportImages(collectExportImageSources(_slides, ignoreMedia))
     const getExportImage = (source: string) => exportImages.get(source) || source
     const pptx = new pptxgen()
@@ -518,6 +522,7 @@ export default () => {
 
     for (const slide of _slides) {
       const pptxSlide = pptx.addSlide()
+      if (slide.hidden) pptxSlide.hidden = true
 
       if (slide.background) {
         const background = slide.background
@@ -575,13 +580,13 @@ export default () => {
             fontFace: '微软雅黑',
             color: '#000000',
             valign: el.vAlign || 'top',
-            margin: [inset[3], inset[1], inset[2], inset[0]].map(item => item / ratioPx2Pt.value) as [number, number, number, number],
+            margin: exportPptxTextMargin(inset, ratioPx2Pt.value),
             paraSpaceBefore: 5 / ratioPx2Pt.value,
-            lineSpacingMultiple: 1.5 / 1.25,
+            lineSpacingMultiple: 1.5 / 1.15,
           }
           if (el.rotate) options.rotate = el.rotate
           if (el.wordSpace) options.charSpacing = el.wordSpace / ratioPx2Pt.value
-          if (el.lineHeight) options.lineSpacingMultiple = el.lineHeight / 1.25
+          if (el.lineHeight) options.lineSpacingMultiple = el.lineHeight / 1.15
           if (el.fill) {
             const c = formatColor(el.fill)
             const opacity = el.opacity === undefined ? 1 : el.opacity
@@ -595,6 +600,7 @@ export default () => {
           if (el.paragraphSpace !== undefined) options.paraSpaceBefore = el.paragraphSpace / ratioPx2Pt.value
           if (el.vertical) options.vert = 'eaVert'
           if (!el.fixedHeight) options.fit = 'resize'
+          if (el.link) options.hyperlink = getLinkOption(el.link) || undefined
 
           pptxSlide.addText(textProps, options)
         }
@@ -640,6 +646,47 @@ export default () => {
           }
 
           pptxSlide.addImage(options)
+
+          if (el.outline && (el.outline.width || 0) > 0) {
+            // 描边使用裁切后的元素外框，不能复用裁切时放大的图片尺寸。
+            const outlineOptions: pptxgen.ShapeProps = {
+              x: el.left / ratioPx2Inch.value,
+              y: el.top / ratioPx2Inch.value,
+              w: el.width / ratioPx2Inch.value,
+              h: el.height / ratioPx2Inch.value,
+              fill: { color: 'FFFFFF', transparency: 100 },
+              line: getOutlineOption(el.outline),
+              rotate: el.rotate,
+              flipH: el.flipH,
+              flipV: el.flipV,
+            }
+            const clipShape = CLIPPATHS[el.clip?.shape || ClipPathTypes.RECT] || CLIPPATHS.rect
+            let outlineType = pptx.ShapeType.rect
+
+            if (clipShape.type === ClipPathTypes.ELLIPSE) outlineType = pptx.ShapeType.ellipse
+            else if (clipShape.type === ClipPathTypes.POLYGON && clipShape.createPath) {
+              outlineType = 'custGeom' as pptxgen.ShapeType
+              outlineOptions.points = formatPoints(toPoints(clipShape.createPath(el.width, el.height)))
+            }
+            else if (clipShape.type === ClipPathTypes.RECT) {
+              const radius = Math.max(0, el.radius || parseFloat(clipShape.radius || '0'))
+              if (radius) {
+                // SVG 的 rx/ry 分别受宽高的一半约束，保留非正方形图片的圆角边界。
+                const rx = Math.min(radius, el.width / 2)
+                const ry = Math.min(radius, el.height / 2)
+                const { width: w, height: h } = el
+                const path = `M ${rx} 0 L ${w - rx} 0 A ${rx} ${ry} 0 0 1 ${w} ${ry}
+                  L ${w} ${h - ry} A ${rx} ${ry} 0 0 1 ${w - rx} ${h}
+                  L ${rx} ${h} A ${rx} ${ry} 0 0 1 0 ${h - ry}
+                  L 0 ${ry} A ${rx} ${ry} 0 0 1 ${rx} 0 Z`
+                outlineType = 'custGeom' as pptxgen.ShapeType
+                outlineOptions.points = formatPoints(toPoints(path))
+              }
+            }
+
+            if (outlineOptions.points) outlineOptions.points.push({ close: true })
+            pptxSlide.addShape(outlineType, outlineOptions)
+          }
         }
 
         else if (el.type === 'shape') {
@@ -724,12 +771,13 @@ export default () => {
               fontFace: '微软雅黑',
               color: '#000000',
               paraSpaceBefore: 5 / ratioPx2Pt.value,
-              margin: [inset[3], inset[1], inset[2], inset[0]].map(item => item / ratioPx2Pt.value) as [number, number, number, number],
+              margin: exportPptxTextMargin(inset, ratioPx2Pt.value),
               valign: el.text.align,
             }
             if (el.rotate) options.rotate = el.rotate
             if (el.text.defaultColor) options.color = formatColor(el.text.defaultColor).color
             if (el.text.defaultFontName) options.fontFace = el.text.defaultFontName
+            if (el.link) options.hyperlink = getLinkOption(el.link) || undefined
 
             pptxSlide.addText(textProps, options)
           }
@@ -778,11 +826,34 @@ export default () => {
             points,
           }
           if (el.shadow) options.shadow = getShadowOption(el.shadow)
+          if (el.link) {
+            const linkOption = getLinkOption(el.link)
+            if (linkOption) options.hyperlink = linkOption
+          }
 
           pptxSlide.addShape('custGeom' as pptxgen.ShapeType, options)
         }
 
         else if (el.type === 'chart') {
+          if (el.chartType === 'funnel') {
+            const option = getChartOption({
+              type: el.chartType, data: el.data, themeColors: el.themeColors,
+              textColor: el.textColor, lineColor: el.lineColor,
+            })
+            if (!option) throw new Error('无法生成漏斗图')
+            pptxSlide.addImage({
+              objectName: pptistPptxObjectName(el.id),
+              data: renderPptxChartImage(el, option),
+              altText: el.name || '漏斗图',
+              x: el.left / ratioPx2Inch.value,
+              y: el.top / ratioPx2Inch.value,
+              w: el.width / ratioPx2Inch.value,
+              h: el.height / ratioPx2Inch.value,
+              rotate: el.rotate,
+              hyperlink: el.link ? getLinkOption(el.link) || undefined : undefined,
+            })
+            continue
+          }
           const chartData = []
           for (let i = 0; i < el.data.series.length; i++) {
             const item = el.data.series[i]
@@ -877,19 +948,8 @@ export default () => {
         }
 
         else if (el.type === 'table') {
-          const hiddenCells = []
-          for (let i = 0; i < el.data.length; i++) {
-            const rowData = el.data[i]
-
-            for (let j = 0; j < rowData.length; j++) {
-              const cell = rowData[j]
-              if (cell.colspan > 1 || cell.rowspan > 1) {
-                for (let row = i; row < i + cell.rowspan; row++) {
-                  for (let col = row === i ? j + 1 : j; col < j + cell.colspan; col++) hiddenCells.push(`${row}_${col}`)
-                }
-              }
-            }
-          }
+          const displayData = getTableDisplayData(el.data)
+          const hiddenCells = [...getHiddenTableCells(el.data)]
 
           const tableData = []
 
@@ -914,9 +974,9 @@ export default () => {
                 italic: cell.style?.em || false,
                 underline: { style: cell.style?.underline ? 'sng' : 'none' },
                 align: cell.style?.align || 'left',
-                valign: 'middle',
-                fontFace: cell.style?.fontname || '微软雅黑',
-                fontSize: (cell.style?.fontsize ? parseInt(cell.style?.fontsize) : 14) / ratioPx2Pt.value,
+                valign: cell.style?.vAlign || 'top',
+                fontFace: formatFontFace(cell.style?.fontname || '微软雅黑'),
+                fontSize: (cell.style?.fontsize ? parseFloat(cell.style.fontsize) : 14) / ratioPx2Pt.value,
               }
               let fillColor: FormatColor | null = null
               if (theme && themeColor) {
@@ -941,7 +1001,10 @@ export default () => {
               if (cell.style?.color) cellOptions.color = formatColor(cell.style.color).color
 
               if (!hiddenCells.includes(`${i}_${j}`)) {
-                const text = formatHTML(serializeTableText(parseTableText(cell.text)).replace(/<p><\/p>/g, '<p><br></p>'))
+                const text = formatHTML(serializeTableText(parseTableText(displayData[i][j].text)).replace(/<p><\/p>/g, '<p><br></p>'))
+                const lineSpacingMultiple = (cell.style?.lineHeight ?? 1.5) / 1.15
+                if (!text.length) text.push({ text: '' })
+                for (const run of text) run.options = { ...run.options, lineSpacingMultiple }
                 _row.push({
                   text: text.length ? text : '',
                   options: cellOptions,
@@ -951,8 +1014,12 @@ export default () => {
             if (_row.length) tableData.push(_row)
           }
 
+          const padding = el.cellPadding || [5, 5, 5, 5]
+          // pptxgenjs 3.x 根据上边距判定整组单位：不足 1 时用英寸，否则用磅。
+          const marginRatio = padding[0] >= ratioPx2Inch.value ? ratioPx2Pt.value : ratioPx2Inch.value
           const options: pptxgen.TableProps = {
             objectName: pptistPptxObjectName(el.id),
+            margin: padding.map(value => value / marginRatio) as TextInset,
             x: el.left / ratioPx2Inch.value,
             y: el.top / ratioPx2Inch.value,
             w: el.width / ratioPx2Inch.value,
@@ -1051,20 +1118,20 @@ export default () => {
       }
     }
 
-    await new Promise(resolve => setTimeout(resolve, 200))
     const content = await pptx.write({ outputType: 'arraybuffer' })
     if (!(content instanceof ArrayBuffer) && !(content instanceof Blob) && !(content instanceof Uint8Array)) {
       throw new Error('PPTX 生成器返回了不支持的文件类型')
     }
-    const embeddedPresentation = serializePresentation()
-    const serializedSlides = new Map(embeddedPresentation.slides.map(slide => [slide.id, slide]))
-    embeddedPresentation.slides = _slides.map(slide => serializedSlides.get(slide.id) || slide)
-    embeddedPresentation.lastSlideIndex = 0
     const file = await postProcessPptxExport(content, embeddedPresentation)
-    saveAs(file, `${title.value}.pptx`)
+    saveAs(file, `${embeddedPresentation.title}.pptx`)
   }
 
   const exportPPTX = (_slides: Slide[], masterOverwrite: boolean, ignoreMedia: boolean) => {
+    if (exporting.value) return
+    if (!_slides.length) {
+      message.error('请至少选择一张幻灯片')
+      return
+    }
     exporting.value = true
     buildPPTX(_slides, masterOverwrite, ignoreMedia)
       .catch(error => message.error(exportImageErrorMessage(error)))

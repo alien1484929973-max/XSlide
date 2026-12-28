@@ -163,6 +163,10 @@ player.destroy()
 
 在 Vue/React/Svelte 中，组件只需要持有容器元素，并在卸载生命周期调用 `destroy()`。不要同时对同一容器创建多个播放器实例。
 
+默认从第一张可见页开始，前后翻页和 Home / End 跳过隐藏页。索引始终指向原文稿页序，从 0 开始。可用 `startIndex` 或 `goTo(index)` 指定隐藏页。所有页都隐藏时，加载必须显式传入起始页。
+
+可选的 `onNavigationStart` 在导航执行前通知同一场放映的镜像窗口。参数 `PlayerNavigation` 含 `type` 和起始状态 `from`，类型为 `next`、`previous` 或带目标 `slideIndex` 的 `goTo`。`play()` 按 `next` 处理。`load()`、`goToStep()` 和滚轮抢占时提交当前步骤不会发出新导航。以 `onStateChange` 校准最终位置，恢复进度和重播动画时避免重复提交课堂记录。
+
 ## 3. 读取与验证 PPTX/JSON
 
 播放器接受对象、JSON 文本，以及由本项目导出的 PPTX。本地文件、`Blob`、`Response` 或二进制数据使用统一读取入口：
@@ -187,9 +191,9 @@ if (!compatibility.compatible || !resources.portable) {
 const player = createPresentationPlayer(container, document)
 ```
 
-PPTX 在 PowerPoint 中仍按标准格式播放，网页组件显示 poster 或占位图；同一文件内部的 `pptist/presentation.json` 保存完整网页播放源。NPM 播放器提取该文稿后，`inspectPresentationRequirements()` 即可获得所有 `widgetId` 和 occurrence，再挂载真实网页组件。第三方普通 PPTX 不含此 part，不能被播放器直接当作 PPTist 文稿读取，需要先在编辑器中导入并重新导出。
+标准版 PPTX 在 PowerPoint 中按标准格式播放，网页组件显示 poster 或占位图；同一文件内部的 `pptist/presentation.json` 保存完整网页播放源。NPM 播放器提取该文稿后，`inspectPresentationRequirements()` 即可获得所有 `widgetId` 和 occurrence，再挂载真实网页组件。第三方普通 PPTX 不含此 part，不能被播放器直接当作 PPTist 文稿读取，需要先在编辑器中导入并重新导出。
 
-播放器接受无 `schemaVersion` 的旧文稿及版本 1 至当前版本 5；未知未来版本会报错。未知元素属于阻断问题，未知导入转场会使用稳定的淡入回退。
+播放器接受无 `schemaVersion` 的旧文稿及版本 1 至当前版本 6；未知未来版本会报错。未知元素属于阻断问题，未知导入转场会使用稳定的淡入回退。
 
 表格可按行保存最小高度；旧数据继续使用统一的 `cellMinHeight`。线条连接关系供编辑器
 随动使用，播放器渲染文稿中保存的端点坐标。PPTX 的 PowerPoint 原生对象只包含静态线条，

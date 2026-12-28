@@ -108,7 +108,9 @@ const sanitizeElement = (element: JsonObject, sanitizeHtml: (html: string) => st
 
 const referenceIssues = (document: PresentationContent) => {
   const issues = new Set<string>()
-  for (const [index, slide] of document.slides.entries()) {
+  const pageIds = new Set(document.slides.map(slide => slide.id))
+  let previousVisibleIds = new Set<string>()
+  for (const slide of document.slides) {
     const ids = new Set(slide.elements.map(element => element.id))
     const groups = new Set(slide.elements.flatMap(element => element.groupId ? [element.groupId] : []))
     const animations = [...(slide.animations || []), ...(slide.animationTimeline?.animations || [])]
@@ -118,11 +120,12 @@ const referenceIssues = (document: PresentationContent) => {
       if (target?.groupId ? !groups.has(target.groupId) : id && !ids.has(id)) issues.add(`${slide.id}:animation:${animation.id}`)
     }
     for (const element of slide.elements) {
-      if (element.link?.type === 'slide' && !document.slides.some(item => item.id === element.link!.target)) issues.add(`${slide.id}:link:${element.id}`)
+      if (element.link?.type === 'slide' && !pageIds.has(element.link.target)) issues.add(`${slide.id}:link:${element.id}`)
     }
     for (const link of slide.transition?.morph?.links || []) {
-      if (!ids.has(link.toElementId) || !document.slides[index - 1]?.elements.some(element => element.id === link.fromElementId)) issues.add(`${slide.id}:morph:${link.fromElementId}:${link.toElementId}`)
+      if (!ids.has(link.toElementId) || !previousVisibleIds.has(link.fromElementId)) issues.add(`${slide.id}:morph:${link.fromElementId}:${link.toElementId}`)
     }
+    if (!slide.hidden) previousVisibleIds = ids
     for (const id of slide.transition?.morph?.excludedToElementIds || []) {
       if (!ids.has(id)) issues.add(`${slide.id}:morph-exclusion:${id}`)
     }

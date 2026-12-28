@@ -27,8 +27,20 @@ export const timelineTargetKey = (target: TimelineTarget) => {
 
 export interface PlayableSlide {
   id: string
+  hidden?: boolean
   animationTimeline?: AnimationTimeline
 }
+
+// Keep physical page numbers stable for links, saved cursors and annotations.
+export const findVisibleSlideIndex = (slides: readonly { hidden?: boolean }[], from: number, step: 1 | -1) => {
+  for (let i = from + step; i >= 0 && i < slides.length; i += step) {
+    if (!slides[i].hidden) return i
+  }
+  return -1
+}
+
+const clampIndex = (index: number, max: number) =>
+  Math.min(Math.max(Math.trunc(index) || 0, 0), Math.max(0, max))
 
 export type PlayerAction =
   | { type: 'animations'; slideIndex: number; stepIndex: number; direction: 'forward' | 'backward'; step: TimelineStep }
@@ -50,10 +62,7 @@ export const compileAnimationSteps = <T>(
   for (const animation of animations) {
     const trigger = triggerOf(animation)
     if (trigger === 'withPrevious' && steps.length) {
-      const step = steps[steps.length - 1]
-      const target = targetKey?.(animation)
-      if (target) step.animations = step.animations.filter(item => targetKey?.(item) !== target)
-      step.animations.push(animation)
+      steps[steps.length - 1].animations.push(animation)
       continue
     }
 
@@ -61,6 +70,22 @@ export const compileAnimationSteps = <T>(
       steps[steps.length - 1].autoAdvance = true
     }
     steps.push({ animations: [animation], autoAdvance: false })
+  }
+  if (targetKey) {
+    // Scan backwards so the latest effect wins at its original position.
+    // Single-action steps need no key allocation.
+    for (const { animations: group } of steps) {
+      if (group.length < 2) continue
+      const seen = new Set<string>()
+      let write = group.length
+      for (let i = group.length - 1; i >= 0; i--) {
+        const key = targetKey(group[i])
+        if (key && seen.has(key)) continue
+        if (key) seen.add(key)
+        group[--write] = group[i]
+      }
+      if (write) group.splice(0, write)
+    }
   }
   return steps
 }
@@ -83,6 +108,20 @@ export class PresentationPlayerController<T extends PlayableSlide = PlayableSlid
   private _slideIndex = 0
   private _stepIndex = 0
 
+  // A loaded deck is a snapshot. Reload after editing timing/targets in place.
+  private compiled = new WeakMap<TimelineAnimation[], { count: number; steps: TimelineStep[] }>()
+
+  get currentSteps(): readonly TimelineStep[] {
+    const timeline = this.currentSlide?.animationTimeline
+    if (!timeline) return []
+    const items = timeline.animations
+    const cached = this.compiled.get(items)
+    if (cached && cached.count === items.length) return cached.steps
+    const steps = compileTimeline(timeline)
+    this.compiled.set(items, { count: items.length, steps })
+    return steps
+  }
+
   get slideIndex() {
     return this._slideIndex
   }
@@ -95,15 +134,17 @@ export class PresentationPlayerController<T extends PlayableSlide = PlayableSlid
     return this.slides[this._slideIndex]
   }
 
-  load(slides: T[], startIndex = 0) {
+  load(slides: T[], startIndex?: number) {
+    this.compiled = new WeakMap()
     this.slides = slides
-    this._slideIndex = Math.min(Math.max(startIndex, 0), Math.max(slides.length - 1, 0))
+    const start = startIndex ?? findVisibleSlideIndex(slides, -1, 1)
+    this._slideIndex = clampIndex(start, slides.length - 1)
     this._stepIndex = 0
   }
 
   goTo(slideIndex: number): PlayerAction {
     if (!this.slides.length) return { type: 'end' }
-    this._slideIndex = Math.min(Math.max(slideIndex, 0), this.slides.length - 1)
+    this._slideIndex = clampIndex(slideIndex, this.slides.length - 1)
     this._stepIndex = 0
     return { type: 'slide', slideIndex: this._slideIndex }
   }
@@ -115,8 +156,8 @@ export class PresentationPlayerController<T extends PlayableSlide = PlayableSlid
   seek(slideIndex: number, stepIndex = 0): PlayerAction {
     const action = this.goTo(slideIndex)
     if (action.type !== 'slide' || !this.currentSlide) return action
-    const stepCount = compileTimeline(this.currentSlide.animationTimeline).length
-    this._stepIndex = Math.min(Math.max(stepIndex, 0), stepCount)
+    const stepCount = this.currentSteps.length
+    this._stepIndex = clampIndex(stepIndex, stepCount)
     return action
   }
 
@@ -128,7 +169,7 @@ export class PresentationPlayerController<T extends PlayableSlide = PlayableSlid
    */
   consumeSlideEntryAnimations(): SlideEntryAnimationPlan | undefined {
     if (!this.currentSlide || this._stepIndex !== 0) return undefined
-    const steps = compileTimeline(this.currentSlide.animationTimeline)
+    const steps = this.currentSteps
     const first = steps[0]?.animations[0]
     if (!first || first.timing.trigger === 'click') return undefined
 
@@ -148,20 +189,21 @@ export class PresentationPlayerController<T extends PlayableSlide = PlayableSlid
 
   next(): PlayerAction {
     if (!this.currentSlide) return { type: 'end' }
-    const steps = compileTimeline(this.currentSlide.animationTimeline)
+    const steps = this.currentSteps
     if (this._stepIndex < steps.length) {
       const stepIndex = this._stepIndex++
       return { type: 'animations', slideIndex: this._slideIndex, stepIndex, direction: 'forward', step: steps[stepIndex] }
     }
-    if (this._slideIndex >= this.slides.length - 1) return { type: 'end' }
-
-    this._slideIndex++
+    const next = findVisibleSlideIndex(this.slides, this._slideIndex, 1)
+    if (next === -1) return { type: 'end' }
+    this._slideIndex = next
     this._stepIndex = 0
     return { type: 'slide', slideIndex: this._slideIndex }
   }
 
   previous(): PlayerAction {
     if (!this.currentSlide) return { type: 'start' }
+    this._stepIndex = Math.min(this._stepIndex, this.currentSteps.length)
     if (this._stepIndex > 0) {
       this._stepIndex--
       return {
@@ -169,13 +211,13 @@ export class PresentationPlayerController<T extends PlayableSlide = PlayableSlid
         slideIndex: this._slideIndex,
         stepIndex: this._stepIndex,
         direction: 'backward',
-        step: compileTimeline(this.currentSlide.animationTimeline)[this._stepIndex],
+        step: this.currentSteps[this._stepIndex],
       }
     }
-    if (this._slideIndex <= 0) return { type: 'start' }
-
-    this._slideIndex--
-    this._stepIndex = compileTimeline(this.currentSlide.animationTimeline).length
+    const previous = findVisibleSlideIndex(this.slides, this._slideIndex, -1)
+    if (previous === -1) return { type: 'start' }
+    this._slideIndex = previous
+    this._stepIndex = this.currentSteps.length
     return { type: 'slide', slideIndex: this._slideIndex }
   }
 }

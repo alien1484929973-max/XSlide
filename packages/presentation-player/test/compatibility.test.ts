@@ -207,3 +207,16 @@ test('resource audit distinguishes portable links from session and host-relative
   assert.equal(based.portable, true)
   assert.equal(based.resources.find(resource => resource.elementId === 'image')?.resolvedUrl, 'https://cdn.example.test/images/photo.png')
 })
+
+test('v6 validates optional slide visibility, cell padding, precision and line spacing', () => {
+  const document = (hidden: unknown, cellPadding: unknown, cell: unknown) => ({
+    schemaVersion: 6, width: 100, height: 50,
+    slides: [{ id: 'one', hidden, elements: [{ type: 'table', id: 't', cellPadding, data: [[cell]] }] }],
+  })
+  assert.doesNotThrow(() => assertPlayerDocument(document(true, [0, 0, 0, 0], { formulaDecimalPlaces: 0 })))
+  assert.throws(() => assertPlayerDocument(document('false', undefined, {})), /visibility/)
+  assert.throws(() => assertPlayerDocument(document(false, [1, 1, -1, 1], {})), /padding/)
+  for (const cell of [{ formulaDecimalPlaces: 6 }, { formula: 4 }, { style: { lineHeight: Infinity } }]) {
+    assert.throws(() => assertPlayerDocument(document(false, undefined, cell)), /invalid cells/)
+  }
+})

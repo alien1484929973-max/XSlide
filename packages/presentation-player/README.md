@@ -59,7 +59,7 @@ const documentFromFile = await readPlayerDocument(file)
 const playerFromFile = createPresentationPlayer(container, documentFromFile)
 ```
 
-导出的 PPTX 保持标准 PowerPoint 内容，并在包内的 `pptist/presentation.json` 保存完整网页播放文稿。PowerPoint 使用静态 widget poster/占位图；播放器从同一个 PPTX 提取源文稿并恢复交互组件。未包含该 part 的第三方 PPTX 需要先通过编辑器导入和重新导出。
+标准版导出的 PPTX 保持标准 PowerPoint 内容，并在包内的 `pptist/presentation.json` 保存完整网页播放文稿。PowerPoint 使用静态 widget poster/占位图；播放器从同一个 PPTX 提取源文稿并恢复交互组件。未包含该 part 的第三方 PPTX 需要先通过编辑器导入和重新导出。
 
 容器必须有可计算的宽高：
 
@@ -69,9 +69,13 @@ const playerFromFile = createPresentationPlayer(container, documentFromFile)
 
 相同 API 可直接在 Vue、React、Svelte 和原生页面中使用。框架组件只负责持有 DOM 容器并在卸载时调用 `destroy()`。
 
+默认从第一张可见页开始，前后翻页和 Home / End 跳过隐藏页。索引始终指向原文稿页序，从 0 开始。可用 `startIndex` 或 `goTo(index)` 指定隐藏页。所有页都隐藏时，加载必须显式传入起始页。
+
+可选的 `onNavigationStart` 在导航执行前通知同一场放映的镜像窗口。参数 `PlayerNavigation` 含 `type` 和起始状态 `from`，类型为 `next`、`previous` 或带目标 `slideIndex` 的 `goTo`。`play()` 按 `next` 处理。`load()`、`goToStep()` 和滚轮抢占时提交当前步骤不会发出新导航。以 `onStateChange` 校准最终位置，恢复进度和重播动画时避免重复提交课堂记录。
+
 ## 文稿和兼容性
 
-播放器直接读取 PPTist 文稿 schema，接受无 `schemaVersion` 的旧数据以及版本 1 至当前版本 5。未来未知版本会明确报错，避免静默错误渲染。可在加载前调用：
+播放器直接读取 PPTist 文稿 schema，接受无 `schemaVersion` 的旧数据以及版本 1 至当前版本 6。未来未知版本会明确报错，避免静默错误渲染。
 
 表格支持可选的逐行最小高度 `rowHeights`；旧表格回退到 `cellMinHeight`。线条的可选
 形状绑定供编辑器使用，播放器校验绑定并渲染已保存的几何坐标。

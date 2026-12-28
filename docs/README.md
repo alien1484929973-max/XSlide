@@ -8,6 +8,7 @@
 
 | 读者或任务 | 文档 |
 | --- | --- |
+| XSlide 独立工程、上游更新与性能实测 | [上游合并与验收](./upstream-integration.md) |
 | 新开发者上手 | [开发指南](./development-guide.md) |
 | AI 阅读和修改仓库 | [`AGENTS.md`](../AGENTS.md) → [开发指南](./development-guide.md) |
 | 播放器架构或边界调整 | [播放器架构](./presentation-player-architecture.md) |

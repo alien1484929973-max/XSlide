@@ -23,6 +23,7 @@
       >
         <PresentationPlayerCanvas
           @ready="attachPresentationPlayer"
+          @navigation="broadcastNavigation"
           @stateChange="syncPresentationPlayerState"
           v-contextmenu="contextmenus"
         />
@@ -52,7 +53,7 @@
           :key="slide.id"
           @click="turnSlideToIndex(index)"
         >
-          <ThumbnailSlide :slide="slide" :size="120 / viewportRatio" :visible="index < slidesLoadLimit" />
+          <ThumbnailSlide :slide="slide" :size="120 / viewportRatio" :visible="index < slidesLoadLimit" showHiddenMark />
         </div>
       </div>
     </div>
@@ -78,7 +79,6 @@ import { useSlidesStore } from '@/store'
 import type { ContextmenuItem } from '@/components/Contextmenu/types'
 import { enterFullscreen } from '@/utils/fullscreen'
 import { parseText2Paragraphs } from '@/utils/textParser'
-import { audienceViewUrl } from '@/configs/presentationPlayer'
 import useScreening from '@/hooks/useScreening'
 import useLoadSlides from '@/hooks/useLoadSlides'
 import useExecPlay from './hooks/useExecPlay'
@@ -103,35 +103,24 @@ const writingBoardToolVisible = ref(false)
 const timerlVisible = ref(false)
 
 const {
-  turnPrevSlide,
-  turnNextSlide,
+  navigationMenu,
   turnSlideToIndex,
   laserPen,
-  broadcastExit,
+  broadcastNavigation,
   attachPresentationPlayer,
   syncPresentationPlayerState,
 } = useExecPlay()
 
 const { slideWidth, slideHeight } = useSlideSize(slideListWrapRef)
-const { exitScreening: _exitScreening } = useScreening()
+const { exitScreening } = useScreening()
 const { slidesLoadLimit } = useLoadSlides()
-const { fullscreenState, manualExitFullscreen } = useFullscreen()
+const { fullscreenState, manualExitFullscreen, openAudienceView } = useFullscreen()
 
 const remarkFontSize = ref(16)
 const currentSlideRemark = computed(() => {
   if (!currentSlide.value.remark) return ''
   return parseText2Paragraphs(currentSlide.value.remark)
 })
-
-const openAudienceView = () => {
-  manualExitFullscreen()
-  window.open(audienceViewUrl(), 'pptist-audience', 'popup')
-}
-
-const exitScreening = () => {
-  broadcastExit()
-  _exitScreening()
-}
 
 const handleMousewheelThumbnails = (e: WheelEvent) => {
   if (!thumbnailsRef.value) return
@@ -158,28 +147,7 @@ watch(slideIndex, () => {
 
 const contextmenus = (): ContextmenuItem[] => {
   return [
-    {
-      text: '上一页',
-      subText: '↑ ←',
-      disable: slideIndex.value <= 0,
-      handler: () => turnPrevSlide(),
-    },
-    {
-      text: '下一页',
-      subText: '↓ →',
-      disable: slideIndex.value >= slides.value.length - 1,
-      handler: () => turnNextSlide(),
-    },
-    {
-      text: '第一页',
-      disable: slideIndex.value === 0,
-      handler: () => turnSlideToIndex(0),
-    },
-    {
-      text: '最后一页',
-      disable: slideIndex.value === slides.value.length - 1,
-      handler: () => turnSlideToIndex(slides.value.length - 1),
-    },
+    ...navigationMenu(),
     { divider: true },
     {
       text: '画笔工具',

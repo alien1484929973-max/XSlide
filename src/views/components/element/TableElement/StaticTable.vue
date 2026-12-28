@@ -17,7 +17,7 @@
         <col span="1" v-for="(width, index) in colSizeList" :key="index" :width="width">
       </colgroup>
       <tbody>
-        <tr v-for="(rowCells, rowIndex) in data" :key="rowIndex" :style="{ height: getRowHeight(rowIndex) + 'px' }">
+        <tr v-for="(rowCells, rowIndex) in displayData" :key="rowIndex" :style="{ height: getRowHeight(rowIndex) + 'px' }">
           <td 
             class="cell"
             :style="getCellStyle(outline, cell.style)"
@@ -27,7 +27,7 @@
             :colspan="cell.colspan"
             v-show="!hideCells.includes(`${rowIndex}_${colIndex}`)"
           >
-            <div class="cell-text" :style="getTextStyle(getRowHeight(rowIndex), cell.style)">
+            <div class="cell-text" :style="getTextStyle(getRowHeight(rowIndex), cell.style, cellPadding)">
               <div class="cell-text-content" v-html="cell.text" />
             </div>
           </td>
@@ -39,15 +39,15 @@
 
 <script lang="ts" setup>
 import { computed, ref, watch } from 'vue'
-import type { PPTElementOutline, TableCell, TableTheme } from '@/types/slides'
-import { getCellStyle, getTextStyle, getTableRowHeight } from './utils'
-import useHideCells from './useHideCells'
-import useSubThemeColor from './useSubThemeColor'
+import type { PPTElementOutline, TableCell, TableTheme, TextInset } from '@/types/slides'
+import { getHiddenTableCells, getTableDisplayData } from '@/utils/table'
+import useTableStyle, { getCellStyle, getTextStyle, getTableRowHeight } from './useTableStyle'
 
 const props = withDefaults(defineProps<{
   data: TableCell[][]
   width: number
   cellMinHeight: number
+  cellPadding?: TextInset
   rowHeights?: number[]
   colWidths: number[]
   outline: PPTElementOutline
@@ -59,6 +59,7 @@ const props = withDefaults(defineProps<{
 
 const colSizeList = ref<number[]>([])
 const totalWidth = computed(() => colSizeList.value.reduce((a, b) => a + b))
+const displayData = computed(() => getTableDisplayData(props.data))
 const getRowHeight = (rowIndex: number) => getTableRowHeight(props.rowHeights, rowIndex, props.cellMinHeight)
 
 watch([
@@ -68,11 +69,10 @@ watch([
   colSizeList.value = props.colWidths.map(item => item * props.width)
 }, { immediate: true })
 
-const cells = computed(() => props.data)
-const { hideCells } = useHideCells(cells)
+const hideCells = computed(() => [...getHiddenTableCells(props.data)])
 
 const theme = computed(() => props.theme)
-const { subThemeColor } = useSubThemeColor(theme)
+const { subThemeColor } = useTableStyle(theme)
 </script>
 
 <style lang="scss" scoped>
@@ -136,8 +136,6 @@ table {
 
   .cell-text {
     white-space: pre-wrap;
-    padding: 5px;
-    line-height: 1.5;
     display: flex;
     flex-direction: column;
     align-items: stretch;

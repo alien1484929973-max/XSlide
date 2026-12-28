@@ -1,6 +1,7 @@
 import { storeToRefs } from 'pinia'
 import { nanoid } from 'nanoid'
 import { useMainStore, useSlidesStore } from '@/store'
+import message from '@/utils/message'
 import { getImageSize } from '@/utils/image'
 import type { PPTLineElement, PPTElement, TableCell, TableCellStyle, PPTShapeElement, ChartType, PPTVideoElement, PPTAudioElement, LineBinding } from '@/types/slides'
 import { type ShapePoolItem, SHAPE_PATH_FORMULAS } from '@/configs/shapes'
@@ -65,7 +66,12 @@ export default () => {
    * @param src 图片地址
    */
   const createImageElement = (src: string) => {
-    getImageSize(src).then(({ width, height }) => {
+    const slide = slidesStore.currentSlide
+    return getImageSize(src).then(({ width, height }) => {
+      if (slidesStore.currentSlide !== slide) {
+        message.warning('页面已切换，请重新插入图片')
+        return
+      }
       const scale = height / width
   
       if (scale < viewportRatio.value && width > viewportSize.value) {
@@ -88,9 +94,9 @@ export default () => {
         fixedRatio: true,
         rotate: 0,
       })
-    })
+    }).catch(() => message.error('图片加载失败，请检查文件或地址'))
   }
-  
+
   /**
    * 创建图表元素
    * @param chartType 图表类型

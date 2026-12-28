@@ -1,4 +1,6 @@
 import JSZip from 'jszip'
+import { graphic, init } from 'echarts/core'
+import type { EChartsOption } from 'echarts'
 import {
   embedPptistPresentationDocument,
   editorTurningModeTransition,
@@ -7,9 +9,35 @@ import {
   writePptxTransition,
 } from '@pptist/presentation-core'
 import type { PresentationContent } from '@/types/cloud'
-import type { Slide } from '@/types/slides'
+import type { PPTChartElement, Slide, TextInset } from '@/types/slides'
 
 export const pptistPptxObjectName = (elementId: string) => `pptist:${elementId}`
+
+// PptxGenJS 3.x writes text margins as left/right/bottom/top, unlike table margins.
+export const exportPptxTextMargin = ([top, right, bottom, left]: TextInset, ratio: number): TextInset =>
+  [left / ratio, right / ratio, bottom / ratio, top / ratio]
+
+// PptxGenJS 3 has no native funnel chart. Render the same options as the player
+// at their final state. The original data stays in the embedded document.
+export const renderPptxChartImage = (element: PPTChartElement, option: EChartsOption) => {
+  const { width, height, fill, outline } = element
+  const chart = init(null, null, { renderer: 'svg', ssr: true, width, height })
+  try {
+    chart.setOption({ ...option, animation: false, backgroundColor: fill })
+    if (outline?.width) {
+      const lineWidth = outline.width
+      chart.getZr().add(new graphic.Rect({
+        shape: { x: lineWidth / 2, y: lineWidth / 2, width: width - lineWidth, height: height - lineWidth },
+        style: { fill: 'none', stroke: outline.color || '#d14424', lineWidth, lineDash: outline.style },
+      }))
+    }
+    const bytes = new TextEncoder().encode(chart.renderToSVGString())
+    return 'data:image/svg+xml;base64,' + btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''))
+  }
+  finally {
+    chart.dispose()
+  }
+}
 
 const shapeIdMap = (xml: string) => {
   const document = new DOMParser().parseFromString(xml, 'application/xml')
@@ -58,7 +86,7 @@ const ensureAnimationNamespaces = (xml: string) => xml.replace(/<p:sld\b([^>]*)>
 const injectSlideMetadata = (xml: string, slide: Slide) => {
   const ids = shapeIdMap(xml)
   const transition = writePptxTransition(slide.transition || editorTurningModeTransition(slide.turningMode))
-  const timing = writePptxTiming(resolvePptxExportTimeline(slide), ids)
+  const timing = writePptxTiming(resolvePptxExportTimeline(slide, ids), ids)
   if (!transition && !timing) return xml
 
   const withoutOldMetadata = xml
@@ -82,6 +110,8 @@ export const postProcessPptxExport = async (
 ) => {
   const zip = await JSZip.loadAsync(content)
   await Promise.all(presentation.slides.map(async (slide, index) => {
+    if (!slide.animationTimeline?.animations.length && !slide.animations?.length &&
+        !slide.transition && (!slide.turningMode || slide.turningMode === 'no')) return
     const path = `ppt/slides/slide${index + 1}.xml`
     const file = zip.file(path)
     if (!file) return

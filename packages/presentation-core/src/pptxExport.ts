@@ -11,7 +11,7 @@ export type PptxExportCompatibility = 'exact' | 'approximate' | 'flattened' | 'u
 
 export interface PptxExportIssue {
   status: PptxExportCompatibility
-  feature: 'transition' | 'animation' | 'widget'
+  feature: 'transition' | 'animation' | 'widget' | 'chart'
   slideId: string
   elementId?: string
   animationId?: string
@@ -30,7 +30,7 @@ export interface PptxExportSlideLike {
   transition?: SlideTransition
   animationTimeline?: AnimationTimeline
   animations?: readonly LegacyAnimationLike[]
-  elements?: Array<{ id: string; type: string; groupId?: string; poster?: string }>
+  elements?: Array<{ id: string; type: string; groupId?: string; poster?: string; chartType?: string }>
 }
 
 const escapeXml = (value: string) => value
@@ -237,25 +237,29 @@ const basePptxExportTimeline = (
 
 export const resolvePptxExportTimeline = (
   slide: Pick<PptxExportSlideLike, 'animationTimeline' | 'animations' | 'elements'>,
+  exportedShapes?: ReadonlyMap<string, string>,
 ): AnimationTimeline | undefined => {
   const source = basePptxExportTimeline(slide)
   if (!source?.animations.length) return undefined
 
-  const elements = slide.elements || []
+  const groups = new Map<string, string[]>()
+  for (const element of slide.elements || []) {
+    if (!element.groupId || (exportedShapes && !exportedShapes.has(element.id))) continue
+    const members = groups.get(element.groupId)
+    if (members) members.push(element.id)
+    else groups.set(element.groupId, [element.id])
+  }
   const animations = source.animations.flatMap(animation => {
     const groupId = animation.target.groupId
     if (!groupId) return [animation]
-    return elements
-      .filter(element => element.groupId === groupId)
-      .map(element => ({
-        ...animation,
-        id: `${animation.id}:${element.id}`,
-        target: {
-          ...animation.target,
-          groupId: undefined,
-          elementId: element.id,
-        },
-      }))
+    // Legacy Office export flattens the group. Only its first exported member
+    // owns the trigger. All remaining members share the same click and delay.
+    return (groups.get(groupId) || []).map((elementId, index) => ({
+      ...animation,
+      id: `${animation.id}:${elementId}`,
+      timing: index ? { ...animation.timing, trigger: 'withPrevious' as const } : animation.timing,
+      target: { ...animation.target, groupId: undefined, elementId },
+    }))
   })
   return animations.length ? { version: 1, animations } : undefined
 }
@@ -350,6 +354,7 @@ export const analyzePptxExportCompatibility = (
   const issues: PptxExportIssue[] = []
   const statuses: PptxExportCompatibility[] = []
   for (const slide of slides) {
+    const names = new Map(slide.elements?.map((element, index) => [element.id, index + 1]))
     const transition = slide.transition || editorTurningModeTransition(slide.turningMode)
     if (transition) {
       const known = ['none', 'no', 'cut', 'fade', 'dissolve', 'push', 'wipe', 'cover', 'uncover', 'pull', 'morph'].includes(transition.type)
@@ -378,19 +383,24 @@ export const analyzePptxExportCompatibility = (
           animationId: animation.id,
           message: status === 'unsupported'
             ? `动画 ${animation.id} 无法写入普通 PPTX，将保留元素最终状态。`
-            : `动画 ${animation.id} 将导出为近似的 PowerPoint 效果。`,
+            : animation.target.groupId
+              ? '组合动画会拆到成员上同步播放，移动路径和旋转中心可能变化。'
+              : `动画 ${animation.id} 将导出为近似的 PowerPoint 效果。`,
         })
       }
     }
     for (const element of slide.elements || []) {
-      if (element.type !== 'widget') continue
+      const funnel = element.type === 'chart' && element.chartType === 'funnel'
+      if (!funnel && element.type !== 'widget') continue
       statuses.push('flattened')
       issues.push({
         status: 'flattened',
-        feature: 'widget',
+        feature: funnel ? 'chart' : 'widget',
         slideId: slide.id,
         elementId: element.id,
-        message: `网页组件 ${element.id} 将以封面或占位图导出，交互逻辑仅在网页播放器中可用。`,
+        message: funnel
+          ? '漏斗图将导出为静态图片。重新导入时选择“恢复互动原稿”可继续编辑图表数据。'
+          : `第 ${names.get(element.id)} 个对象是网页组件，将以封面或占位图导出。`,
       })
     }
   }

@@ -8,70 +8,74 @@ import useHistorySnapshot from '@/hooks/useHistorySnapshot'
 import useMediaUpload from '@/hooks/useMediaUpload'
 import message from '@/utils/message'
 
+// An earlier upload must not replace the result of a later user choice.
+const latestReplacement = new WeakMap<PPTImageElement, symbol>()
+type ReplaceMode = 'fitHeight' | 'keepFrame'
+
 export default () => {
   const mainStore = useMainStore()
   const slidesStore = useSlidesStore()
   const { handleElement, handleElementId } = storeToRefs(mainStore)
+  const { slides, currentSlide } = storeToRefs(slidesStore)
 
   const handleImageElement = handleElement as Ref<PPTImageElement>
 
   const { addHistorySnapshot } = useHistorySnapshot()
   const { uploadImage } = useMediaUpload()
 
-  const replaceImage = async (files: FileList) => {
-    const imageFile = files[0]
-    const imageElement = handleImageElement.value
-    const imageElementId = handleElementId.value
-    if (!imageFile || !imageElement || imageElement.type !== 'image' || !imageElementId) return
+  const replaceImage = async (files: FileList, mode: ReplaceMode = 'fitHeight') => {
+    const file = files[0]
+    const target = handleImageElement.value
+    const id = handleElementId.value
+    if (!file || target?.type !== 'image' || !id) return
+    const slideId = currentSlide.value.id
+    const ticket = Symbol()
+    latestReplacement.set(target, ticket)
 
     try {
-      const asset = await uploadImage(imageFile)
-      const src = asset.publicUrl
-      const originWidth = imageElement.width
-      const originHeight = imageElement.height
-      const originLeft = imageElement.left
-      const originTop = imageElement.top
-      const centerX = originLeft + originWidth / 2
-      const centerY = originTop + originHeight / 2
+      const { publicUrl: src } = await uploadImage(file)
+      const { width, height } = await getImageSize(src)
+      const slide = slides.value.find(item => item.id === slideId)
+      const image = slide?.elements.find(item => item.id === id)
+      if (latestReplacement.get(target) !== ticket || image !== target || !(width > 0 && height > 0)) return
 
-      getImageSize(src).then(({ width, height }) => {
-        const h = originHeight
-        const w = width * (originHeight / height)
-        const l = centerX - w / 2
-        const t = centerY - h / 2
+      let props: Partial<PPTImageElement>
+      if (mode === 'keepFrame') {
+        if (image.width <= 0 || image.height <= 0) return
+        // 用新图等比铺满当前可见框，超出的部分在两侧对称裁去。
+        const frameRatio = image.width / image.height
+        const imageRatio = width / height
+        const x = 50 * (1 - Math.min(1, frameRatio / imageRatio))
+        const y = 50 * (1 - Math.min(1, imageRatio / frameRatio))
+        props = {
+          src,
+          clip: {
+            shape: image.clip?.shape || 'rect',
+            range: [[x, y], [100 - x, 100 - y]],
+          }
+        }
+      }
+      else {
+        const w = width * (image.height / height)
+        props = {
+          src,
+          width: w,
+          left: image.left + (image.width - w) / 2,
+        }
+        if (image.clip && image.clip.shape !== 'rect') {
+          props.clip = {
+            ...image.clip,
+            range: [[0, 0], [100, 100]],
+          }
+        }
+        else slidesStore.removeElementProps({ id, slideId, propName: 'clip' })
+      }
 
-        const clip = imageElement.clip
-        if (clip && clip.shape !== 'rect') {
-          slidesStore.updateElement({
-            id: imageElementId,
-            props: {
-              src,
-              width: w,
-              height: h,
-              left: l,
-              top: t,
-              clip: {
-                ...clip,
-                range: [[0, 0], [100, 100]],
-              },
-            },
-          })
-        }
-        else {
-          slidesStore.removeElementProps({
-            id: imageElementId,
-            propName: 'clip',
-          })
-          slidesStore.updateElement({
-            id: imageElementId,
-            props: { src, width: w, height: h, left: l, top: t },
-          })
-        }
-        addHistorySnapshot()
-      })
+      slidesStore.updateElement({ id, slideId, props })
+      addHistorySnapshot()
     }
     catch (error) {
-      message.error(mediaUploadErrorMessage(error))
+      if (latestReplacement.get(target) === ticket) message.error(mediaUploadErrorMessage(error))
     }
   }
 

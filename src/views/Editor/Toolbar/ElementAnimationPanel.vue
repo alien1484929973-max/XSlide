@@ -1,10 +1,9 @@
 <template>
   <div class="element-animation-panel">
-    <div class="element-animation" v-if="animationTargetAvailable">
+    <div class="element-animation" v-if="animationTargetAvailable && !conflictTip">
       <Popover 
         trigger="click" 
         v-model:value="animationPoolVisible" 
-        @update:value="visible => handlePopoverVisibleChange(visible)"
         style="width: 100%;"
       >
         <template #content>
@@ -41,6 +40,7 @@
       </Popover>
     </div>
 
+    <div class="conflict-tip" v-else-if="conflictTip">{{ conflictTip }}</div>
     <div class="tip" v-else><i-icon-park-outline:click style="margin-right: 5px;" /> 选中画布中的元素添加动画</div>
     
     <Divider :margin="8" />
@@ -137,7 +137,7 @@
 
       <div class="property-row">
         <div class="property-label">效果</div>
-        <Button class="effect-button" @click="openAnimationPool(selectedAnimation.id)">
+        <Button class="effect-button" :disabled="!animationTargetAvailable || !!conflictTip" @click="openAnimationPool(selectedAnimation.id)">
           {{ selectedAnimation.animationEffect }}
           <span v-if="selectedAnimation.directionLabel"> · {{ selectedAnimation.directionLabel }}</span>
           <i-icon-park-outline:down />
@@ -225,15 +225,13 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { nanoid } from 'nanoid'
 import { storeToRefs } from 'pinia'
 import {
-  createAnimationTimelineFromLegacy,
   defaultDirectionForEffect,
   normalizeAnimationEffectId,
   type AnimationDirection,
-  type TimelineAnimation,
 } from '@pptist/presentation-core'
 import { useMainStore, useSlidesStore } from '@/store'
 import type { AnimationTrigger, AnimationType, PPTAnimation, PPTElement } from '@/types/slides'
@@ -250,14 +248,16 @@ import {
 } from '@/configs/animation'
 import { ELEMENT_TYPE_ZH } from '@/configs/element'
 import useHistorySnapshot from '@/hooks/useHistorySnapshot'
-import useSelectElement from '@/hooks/useSelectElement'
+import useAnimationTarget from './useAnimationTarget'
+import { animationUpdate, getAnimationConflict } from '@/utils/animation'
+import type { DraggableEvent } from '@/types/draggable'
 import { elementObjectName, groupObjectName } from '@/utils/elementObjectName'
 import { runElementAnimation, type ElementAnimationHandle } from '@/utils/elementAnimation'
 
 import Tabs from '@/components/Tabs.vue'
 import Divider from '@/components/Divider.vue'
 import Button from '@/components/Button.vue'
-import Draggable from 'vuedraggable'
+import Draggable from '@/components/Draggable.vue'
 import NumberInput from '@/components/NumberInput.vue'
 import Select from '@/components/Select.vue'
 import Switch from '@/components/Switch.vue'
@@ -287,12 +287,12 @@ const mainStore = useMainStore()
 const {
   activeElementList,
   activeGroupElementId,
-  handleElement,
-  handleElementId,
+  hiddenElementIdList,
+  animationPreview,
 } = storeToRefs(mainStore)
-const { currentSlide, formatedAnimations, currentSlideAnimations, viewportSize, viewportRatio } = storeToRefs(slidesStore)
+const { currentSlide, formatedAnimations, currentSlideAnimations } = storeToRefs(slidesStore)
 const { addHistorySnapshot } = useHistorySnapshot()
-const { selectElement } = useSelectElement()
+const { target, groups } = useAnimationTarget()
 
 const tabs: TabItem[] = [
   { key: 'in', label: '入场', color: '#68a490' },
@@ -300,7 +300,7 @@ const tabs: TabItem[] = [
   { key: 'attention', label: '强调', color: '#e8b76a' },
 ]
 const activeTab = ref<EditableAnimationType>('in')
-const animateIn = ref(false)
+const animateIn = computed(() => !!animationPreview.value && !animationPreview.value.animationIds)
 const animationPoolVisible = ref(false)
 const activeAnimationId = ref('')
 const handleAnimationId = ref('')
@@ -314,89 +314,38 @@ const speedOptions = [
   { label: '非常慢 3秒', value: 3000 },
 ]
 
-const batchTargetIds = computed(() => {
-  if (activeGroupElementId.value || activeElementList.value.length <= 1) return []
+const animationTargetIds = computed(() => {
+  const selected = target.value
+  if (selected?.groupId) return [selected.groupId]
+  if (selected?.elId) return [selected.elId]
+  if (activeGroupElementId.value || activeElementList.value.length < 2) return []
   return activeElementList.value.map(element => element.id)
 })
-const animationTargetIds = computed(() => {
-  if (batchTargetIds.value.length) return batchTargetIds.value
-  return handleElementId.value ? [handleElementId.value] : []
+const animationTargetAvailable = computed(() => animationTargetIds.value.length > 0)
+const animationTargetKey = computed(() => JSON.stringify([target.value?.groupId, animationTargetIds.value]))
+const addAnimationButtonText = computed(() => {
+  if (target.value?.groupId) return '添加组合动画'
+  const count = animationTargetIds.value.length
+  return count > 1 ? `批量添加动画（${count} 个元素）` : '添加动画'
 })
-const animationTargetAvailable = computed(() => animationTargetIds.value.length > 0 && (!!handleElement.value || batchTargetIds.value.length > 0))
-const animationTargetKey = computed(() => animationTargetIds.value.join('|'))
-const addAnimationButtonText = computed(() => batchTargetIds.value.length
-  ? `批量添加动画（${batchTargetIds.value.length} 个元素）`
-  : '添加动画')
-const selectedTargetsContainGroup = (groupId: string) => {
-  const memberIds = currentSlide.value.elements
-    .filter(element => element.groupId === groupId)
-    .map(element => element.id)
-  return memberIds.length > 1 &&
-    memberIds.length === animationTargetIds.value.length &&
-    memberIds.every(id => animationTargetIds.value.includes(id))
-}
+const conflictTip = computed(() => animationTargetAvailable.value
+  ? getAnimationConflict(currentSlide.value, animationTargetIds.value, target.value?.groupId)
+  : '')
+const isSelectedTarget = (animation: PPTAnimation) => animation.target?.groupId
+  ? animation.target.groupId === target.value?.groupId
+  : !target.value?.groupId && animationTargetIds.value.includes(animation.elId)
 
-watch([animationTargetKey, () => currentSlide.value.id], () => {
+watch([animationTargetKey, () => currentSlide.value?.id, conflictTip], () => {
   animationPoolVisible.value = false
+  handleAnimationId.value = ''
   advancedTimingVisible.value = false
   const active = currentSlideAnimations.value.find(animation => animation.id === activeAnimationId.value)
-  if (active && (
-    animationTargetIds.value.includes(active.elId) ||
-    (active.target?.groupId && selectedTargetsContainGroup(active.target.groupId))
-  )) return
-  activeAnimationId.value = currentSlideAnimations.value.find(animation => animationTargetIds.value.includes(animation.elId))?.id || currentSlideAnimations.value[0]?.id || ''
+  if (active && isSelectedTarget(active)) return
+  activeAnimationId.value = currentSlideAnimations.value.find(isSelectedTarget)?.id || currentSlideAnimations.value[0]?.id || ''
 }, { immediate: true })
 
-const toTimelineAnimation = (
-  animation: PPTAnimation,
-  existing?: TimelineAnimation,
-): TimelineAnimation => {
-  const generated = createAnimationTimelineFromLegacy([animation]).animations[0]
-  const canonical = generated.effect.canonical
-  const hasScopedTarget = !!(animation.target?.paragraphRange ||
-    animation.target?.characterRange ||
-    animation.target?.paragraphIndex !== undefined)
-  return {
-    ...existing,
-    ...generated,
-    target: {
-      ...existing?.target,
-      ...generated.target,
-    },
-    timing: {
-      ...existing?.timing,
-      ...generated.timing,
-    },
-    effect: {
-      ...existing?.effect,
-      ...generated.effect,
-      compatibility: canonical
-        ? hasScopedTarget ? 'approximate' : 'mapped'
-        : existing?.effect.compatibility || 'approximate',
-    },
-  }
-}
-
 const commitAnimations = (animations: PPTAnimation[]) => {
-  const existingTimeline = currentSlide.value.animationTimeline?.animations || []
-  const existingById = new Map(existingTimeline.map(animation => [animation.id, animation]))
-  const activeIds = new Set(animations.map(animation => animation.id))
-  const preserved = existingTimeline.filter(animation => {
-    return !activeIds.has(animation.id) && (
-      animation.effect.compatibility === 'unsupported' ||
-      (!animation.target.elementId && !animation.target.groupId)
-    )
-  })
-  slidesStore.updateSlide({
-    animations,
-    animationTimeline: {
-      version: 1,
-      animations: [
-        ...animations.map(animation => toTimelineAnimation(animation, existingById.get(animation.id))),
-        ...preserved,
-      ],
-    },
-  })
+  slidesStore.updateSlide(animationUpdate(currentSlide.value, animations))
 }
 
 const elementDisplayLabel = (element: PPTElement | undefined, groupId?: string) => {
@@ -407,14 +356,13 @@ const elementDisplayLabel = (element: PPTElement | undefined, groupId?: string) 
 
 const animationSequence = computed<SequenceAnimation[]>(() => {
   const sequence: SequenceAnimation[] = []
-  let clickIndex = 0
+  const positions = new Map(formatedAnimations.value.flatMap((step, i) =>
+    step.animations.map((item, j) => [item.id, j === 0 ? i + 1 : ''] as const)))
   for (let position = 0; position < currentSlideAnimations.value.length; position++) {
     const animation = currentSlideAnimations.value[position]
     const element = currentSlide.value.elements.find(item => item.id === animation.elId)
     const groupId = animation.target?.groupId
     if (!element && !groupId) continue
-    const simultaneous = animation.trigger === 'meantime' && sequence.length > 0
-    if (!simultaneous) clickIndex += 1
     const isFirst = position === 0
     const triggerLabel = animation.trigger === 'click'
       ? '单击时'
@@ -423,7 +371,7 @@ const animationSequence = computed<SequenceAnimation[]>(() => {
         : isFirst ? '页面切换之后' : '上一动画之后'
     sequence.push({
       ...animation,
-      index: simultaneous ? '' : clickIndex,
+      index: positions.get(animation.id) ?? '',
       elType: groupId ? '组合' : ELEMENT_TYPE_ZH[element!.type],
       elementLabel: elementDisplayLabel(element, groupId),
       animationEffect: getAnimationEffectLabel(animation.effect, animation.type),
@@ -460,54 +408,36 @@ const animationStartOptions = computed(() => selectedAnimationIndex.value === 0
 const selectAnimation = (animation: PPTAnimation) => {
   activeAnimationId.value = animation.id
   const groupId = animation.target?.groupId
-  if (!groupId) {
-    selectElement(animation.elId)
-    return
-  }
-  const memberIds = currentSlide.value.elements
-    .filter(element => element.groupId === groupId)
-    .map(element => element.id)
+  const members = groupId
+    ? groups.value.get(groupId)
+    : currentSlide.value.elements.filter(el => el.id === animation.elId)
+  if (!members?.length || members.some(el => el.lock || hiddenElementIdList.value.includes(el.id))) return
   mainStore.setActiveGroupElementId('')
-  mainStore.setActiveElementIdList(memberIds)
-  if (memberIds.length) mainStore.setHandleElementId(memberIds[0])
+  mainStore.setActiveElementIdList(members.map(el => el.id))
+  if (groupId) mainStore.setHandleElementId(members[0].id)
 }
 
 const deleteAnimation = (id: string) => {
-  const animations = currentSlideAnimations.value.filter(item => item.id !== id)
+  const animations = (currentSlide.value.animations || []).filter(item => item.id !== id)
   commitAnimations(animations)
-  activeAnimationId.value = animations.find(item => animationTargetIds.value.includes(item.elId))?.id || animations[0]?.id || ''
+  activeAnimationId.value = currentSlideAnimations.value.find(isSelectedTarget)?.id || currentSlideAnimations.value[0]?.id || ''
   addHistorySnapshot()
 }
 
-const handleDragEnd = (eventData: { newIndex: number; oldIndex: number }) => {
-  const { newIndex, oldIndex } = eventData
-  if (newIndex === undefined || oldIndex === undefined || newIndex === oldIndex) return
-  const animations: PPTAnimation[] = JSON.parse(JSON.stringify(currentSlideAnimations.value))
-  const animation = animations[oldIndex]
-  animations.splice(oldIndex, 1)
-  animations.splice(newIndex, 0, animation)
+const handleDragEnd = ({ newIndex, oldIndex, keys, cancelled }: DraggableEvent) => {
+  if (cancelled || newIndex === oldIndex) return
+  const animations = [...(currentSlide.value.animations || [])]
+  const from = animations.findIndex(item => item.id === keys[0])
+  const to = animations.findIndex(item => item.id === animationSequence.value[newIndex]?.id)
+  if (from < 0 || to < 0 || from === to) return
+  const [animation] = animations.splice(from, 1)
+  animations.splice(to, 0, animation)
   commitAnimations(animations)
   addHistorySnapshot()
-}
-
-const animationElement = (animation: PPTAnimation) => {
-  if (animation.target?.groupId) {
-    return document.getElementById(`editable-group-${animation.target.groupId}`)
-  }
-  return document.querySelector<HTMLElement>(`#editable-element-${animation.elId} [class^=editable-element-]`)
-}
-
-const runAnimation = (animation: PPTAnimation, target = animationElement(animation)) => {
-  if (!target) return undefined
-  return runElementAnimation(target, animation, {
-    viewportWidth: viewportSize.value,
-    viewportHeight: viewportSize.value * viewportRatio.value,
-  })
 }
 
 const previewAnimation = (animation: PPTAnimation) => {
-  const handle = runAnimation(animation)
-  handle?.finished.then(() => window.setTimeout(handle.restore, 80))
+  mainStore.setAnimationPreview({ slideId: currentSlide.value.id, animationIds: [animation.id] })
 }
 
 let poolPreviewHandle: ElementAnimationHandle | undefined
@@ -538,35 +468,16 @@ const previewPoolAnimation = (event: MouseEvent, type: EditableAnimationType, ef
   }, 80))
 }
 
-let sequencePreviewHandles: ElementAnimationHandle[] = []
-const stopSequencePreview = () => {
-  for (const handle of sequencePreviewHandles) handle.restore()
-  sequencePreviewHandles = []
+const runAllAnimation = () => {
+  mainStore.setAnimationPreview(animateIn.value ? null : { slideId: currentSlide.value.id })
 }
-const runAllAnimation = async () => {
-  if (animateIn.value) {
-    animateIn.value = false
-    stopSequencePreview()
-    return
-  }
-  animateIn.value = true
-  for (const step of formatedAnimations.value) {
-    if (!animateIn.value) break
-    const handles = step.animations
-      .map(animation => runAnimation(animation))
-      .filter((handle): handle is ElementAnimationHandle => !!handle)
-    sequencePreviewHandles = handles
-    await Promise.all(handles.map(handle => handle.finished))
-    if (!animateIn.value) break
-    await new Promise(resolve => window.setTimeout(resolve, 80))
-    stopSequencePreview()
-  }
-  stopSequencePreview()
-  animateIn.value = false
-}
+onBeforeUnmount(() => {
+  stopPoolPreview()
+  mainStore.setAnimationPreview(null)
+})
 
 const updateAnimationProps = (id: string, props: Partial<PPTAnimation>) => {
-  const animations = currentSlideAnimations.value.map(item => item.id === id ? { ...item, ...props } : item)
+  const animations = (currentSlide.value.animations || []).map(item => item.id === id ? { ...item, ...props } : item)
   commitAnimations(animations)
   addHistorySnapshot()
 }
@@ -599,12 +510,12 @@ const updateElementAnimationDirection = (id: string, direction: AnimationDirecti
     effect: normalizeAnimationEffectId(animation.effect, animation.type),
     direction,
   })
-  window.setTimeout(() => previewAnimation({ ...animation, effect: normalizeAnimationEffectId(animation.effect, animation.type), direction }), 0)
+  previewAnimation(animation)
 }
 
 const updateElementAnimation = (type: EditableAnimationType, effect: string) => {
   let changed: PPTAnimation | undefined
-  const animations = currentSlideAnimations.value.map(item => {
+  const animations = (currentSlide.value.animations || []).map(item => {
     if (item.id !== handleAnimationId.value) return item
     changed = {
       ...item,
@@ -620,19 +531,21 @@ const updateElementAnimation = (type: EditableAnimationType, effect: string) => 
   handleAnimationId.value = ''
   if (changed) activeAnimationId.value = changed.id
   addHistorySnapshot()
-  if (changed) window.setTimeout(() => previewAnimation(changed!), 0)
+  if (changed) previewAnimation(changed)
 }
 
 const addAnimation = (type: EditableAnimationType, effect: string) => {
+  if (!animationPoolVisible.value || !animationTargetAvailable.value || conflictTip.value) return
   if (handleAnimationId.value) {
     updateElementAnimation(type, effect)
     return
   }
   const targetIds = animationTargetIds.value
-  if (!targetIds.length) return
+  const groupId = target.value?.groupId
   const newAnimations: PPTAnimation[] = targetIds.map((elId, index) => ({
     id: nanoid(10),
     elId,
+    target: groupId ? { groupId } : undefined,
     type,
     effect,
     direction: defaultDirectionForEffect(effect, type),
@@ -641,30 +554,33 @@ const addAnimation = (type: EditableAnimationType, effect: string) => {
       ? index === 0 ? 'click' : 'meantime'
       : ANIMATION_DEFAULT_TRIGGER,
   }))
-  commitAnimations([...currentSlideAnimations.value, ...newAnimations])
+  commitAnimations([...(currentSlide.value.animations || []), ...newAnimations])
   animationPoolVisible.value = false
   activeAnimationId.value = newAnimations[0].id
   addHistorySnapshot()
-  window.setTimeout(() => newAnimations.forEach(previewAnimation), 0)
+  mainStore.setAnimationPreview({ slideId: currentSlide.value.id, animationIds: newAnimations.map(item => item.id) })
 }
 
 const popoverMaskHide = ref(false)
-const handlePopoverVisibleChange = (visible: boolean) => {
-  if (visible) window.setTimeout(() => popoverMaskHide.value = true, 600)
+watch(animationPoolVisible, (visible, _old, onCleanup) => {
+  if (visible) {
+    const timer = window.setTimeout(() => popoverMaskHide.value = true, 600)
+    onCleanup(() => window.clearTimeout(timer))
+  }
   else {
     popoverMaskHide.value = false
     stopPoolPreview()
     handleAnimationId.value = ''
   }
-}
+})
 
 const openAnimationPool = (animationId: string) => {
+  if (!animationTargetAvailable.value || conflictTip.value) return
   const animation = currentSlideAnimations.value.find(item => item.id === animationId)
   if (animation && animation.type !== 'motion') activeTab.value = animation.type
   else activeTab.value = 'in'
   animationPoolVisible.value = true
   handleAnimationId.value = animationId
-  handlePopoverVisibleChange(true)
 }
 
 const animations = {
@@ -696,6 +612,7 @@ $motionColor: #6f7fc6;
   border-radius: 4px;
   font: inherit;
 }
+.conflict-tip,
 .widget-part-hint {
   margin: 0 0 8px;
   color: #666;

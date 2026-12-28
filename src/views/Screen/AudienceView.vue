@@ -1,6 +1,7 @@
 <template>
   <div class="audience-view">
     <PresentationPlayerCanvas
+      v-if="initialized"
       :keyboard="false"
       :wheel="false"
       :clickToAdvance="false"
@@ -31,20 +32,18 @@
 </template>
 
 <script lang="ts" setup>
-import { onMounted, onUnmounted, nextTick, ref } from 'vue'
-import type { Slide } from '@/types/slides'
-import { useSlidesStore } from '@/store'
-import useExecPlay from './hooks/useExecPlay'
+import { audienceChannel } from '@/configs/presentationPlayer'
+import { onMounted, onUnmounted, ref } from 'vue'
+import { useScreenStore, useSlidesStore } from '@/store'
+import useExecPlay, { type SyncMessage } from './hooks/useExecPlay'
 import useSlideSize from './hooks/useSlideSize'
 import PresentationPlayerCanvas from './PresentationPlayerCanvas.vue'
 
+const initialized = ref(false)
 const slidesStore = useSlidesStore()
 const { slideWidth, slideHeight } = useSlideSize()
 const {
-  execNext,
-  execPrev,
-  turnSlideToIndex,
-  turnSlideToId,
+  mirrorNavigation,
   syncPresentationPlayerCursor,
   attachPresentationPlayer,
   syncPresentationPlayerState,
@@ -60,42 +59,22 @@ const laserPenX = ref(0)
 const laserPenY = ref(0)
 
 // 建立接收频道，向主窗口请求当前状态，并处理同步指令
-const syncChannel = new BroadcastChannel('pptist-audience-sync')
+const syncChannel = new BroadcastChannel(audienceChannel())
 
 onMounted(() => {
   syncChannel.postMessage({ type: 'REQUEST_STATE' })
   syncChannel.postMessage({ type: 'REQUEST_WRITING_BOARD' })
 
-  syncChannel.onmessage = ({ data }) => {
-    const msg = data as {
-      type: string
-      index?: number
-      id?: string
-      slideIndex?: number
-      stepIndex?: number
-      animationIndex?: number
-      viewportSize?: number
-      viewportRatio?: number
-      slides?: Slide[]
-      dataURL?: string
-      blackboard?: boolean
-      x?: number
-      y?: number
-    }
-    if (msg.type === 'PLAYER_STATE' && msg.slideIndex !== undefined && msg.stepIndex !== undefined) {
-      syncPresentationPlayerCursor(msg.slideIndex, msg.stepIndex)
-    }
-    else if (msg.type === 'EXEC_NEXT') execNext()
-    else if (msg.type === 'EXEC_PREV') execPrev()
-    else if (msg.type === 'TURN_TO_INDEX' && msg.index !== undefined) turnSlideToIndex(msg.index)
-    else if (msg.type === 'TURN_TO_ID' && msg.id !== undefined) turnSlideToId(msg.id)
-    else if (msg.type === 'INIT_STATE' && msg.slideIndex !== undefined) {
-      // 先用演讲者的实际幻灯片数据覆盖 mock 数据，确保动画序列等编辑内容一致
-      if (msg.viewportSize !== undefined) slidesStore.setViewportSize(msg.viewportSize)
-      if (msg.viewportRatio !== undefined) slidesStore.setViewportRatio(msg.viewportRatio)
-      if (msg.slides) slidesStore.setSlides(msg.slides)
-      // 等待播放器重新加载演讲者的完整文稿，再恢复精确动画游标。
-      nextTick(() => syncPresentationPlayerCursor(msg.slideIndex!, msg.animationIndex ?? 0))
+  syncChannel.onmessage = ({ data: msg }: MessageEvent<SyncMessage>) => {
+    if (msg.type === 'NAVIGATE') mirrorNavigation(msg.intent)
+    else if (msg.type === 'PLAYER_STATE') syncPresentationPlayerCursor(msg.slideIndex, msg.stepIndex)
+    else if (msg.type === 'INIT_STATE') {
+      slidesStore.$patch({
+        slides: msg.slides, theme: msg.theme, slideIndex: msg.slideIndex,
+        viewportSize: msg.viewportSize, viewportRatio: msg.viewportRatio,
+      })
+      useScreenStore().stepIndex = msg.animationIndex
+      initialized.value = true
     }
     else if (msg.type === 'WRITING_BOARD_UPDATE') {
       writingBoardVisible.value = true

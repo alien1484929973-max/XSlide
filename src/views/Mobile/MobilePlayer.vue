@@ -57,9 +57,6 @@ const syncPresentationPlayerState = (state: PlayerState) => {
 const playerSize = ref({ width: 0, height: 0 })
 
 onMounted(() => {
-  if (slideIndex.value !== 0) slidesStore.updateSlideIndex(0)
-  dependencyPlayer.value?.goTo(0)
-
   playerSize.value = {
     width: document.body.clientHeight,
     height: document.body.clientWidth,
@@ -78,15 +75,16 @@ const touchEndListener = (e: TouchEvent) => {
 
   const offsetX = e.changedTouches[0].pageX - touchInfo.value.x
   const offsetY = e.changedTouches[0].pageY - touchInfo.value.y
+  touchInfo.value = null
   const offsetAbsX = Math.abs(offsetX)
   const offsetAbsY = Math.abs(offsetY)
 
-  if ( offsetAbsX > offsetAbsY && offsetAbsX > 50 ) {
+  if (offsetAbsX > offsetAbsY && offsetAbsX > 50) {
     if (offsetX < 0) void dependencyPlayer.value?.previous()
     if (offsetX > 0) void dependencyPlayer.value?.next()
   }
 
-  if ( offsetAbsY > offsetAbsX && offsetAbsY > 50 ) {
+  else if (offsetAbsY > offsetAbsX && offsetAbsY > 50) {
     if (offsetY > 0) void dependencyPlayer.value?.previous()
     if (offsetY < 0) void dependencyPlayer.value?.next()
   }
@@ -100,50 +98,11 @@ watch(slideIndex, index => {
 </script>
 
 <style lang="scss" scoped>
-@import '@/assets/styles/slideAnimation.scss';
-
 .mobile-player {
   transform-origin: 0 0;
   background-color: #1d1d1d;
   position: relative;
 }
-.screen-slide-list {
-  position: relative;
-  width: 100%;
-  height: 100%;
-}
-.slide-item {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-
-  &:not(.last, .next) {
-    z-index: -1;
-  }
-
-  &.current {
-    z-index: 2;
-  }
-
-  &.hide {
-    opacity: 0;
-  }
-
-  @include slide-animation();
-}
-.slide-content {
-  background-color: #fff;
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-}
-
 .header {
   width: 100%;
   height: 40px;

@@ -34,7 +34,7 @@ test('schema migration upgrades v1 documents and clamps their last slide index',
     lastSlideIndex: 20,
   }, defaults)
 
-  assert.equal(migrated.schemaVersion, 5)
+  assert.equal(migrated.schemaVersion, 6)
   assert.equal(migrated.title, 'Legacy')
   assert.equal(migrated.width, 1200)
   assert.equal(migrated.lastSlideIndex, 1)
@@ -48,7 +48,7 @@ test('v4 animation targets migrate unchanged and retain whole-widget semantics',
     animationTimeline: { version: 1, animations: [{ id: 'show', target: { elementId: 'widget' } }] },
   }
   const migrated = migratePresentationDocument({ schemaVersion: 4, slides: [slide] }, defaults)
-  assert.equal(migrated.schemaVersion, 5)
+  assert.equal(migrated.schemaVersion, 6)
   assert.deepEqual(migrated.slides[0], slide)
 })
 
@@ -162,4 +162,15 @@ test('legacy implicit rich-text links are unwrapped without changing visible con
   assert.equal(isExplicitPresentationLink('mailto:test@example.com'), true)
   assert.equal(isExplicitPresentationLink('../help'), true)
   assert.equal(isExplicitPresentationLink('#details'), true)
+})
+
+test('v6 preserves optional table/visibility values and rejects future schema downgrades', () => {
+  const slides = [{ id: 'note', hidden: true, elements: [
+    { type: 'table', cellPadding: [0, 2, 3, 4], data: [[{ formula: '=SUM(A2:A3)', formulaDecimalPlaces: 0 }]] },
+  ] }]
+  const migrated = migratePresentationDocument({ schemaVersion: 5, slides, width: Infinity, height: -1 }, defaults)
+  assert.equal(migrated.width, defaults.width)
+  assert.equal(migrated.height, defaults.height)
+  assert.deepEqual(migrated.slides, slides)
+  assert.throws(() => migratePresentationDocument({ schemaVersion: 999 }, defaults), /更高版本/)
 })

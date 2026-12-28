@@ -1,17 +1,19 @@
-import { onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { throttle } from 'lodash'
 import { storeToRefs } from 'pinia'
-import { useSlidesStore } from '@/store'
+import { useScreenStore, useSlidesStore } from '@/store'
 import message from '@/utils/message'
-import type { Slide } from '@/types/slides'
-import type { PlayerState, PresentationPlayer } from 'pptist-presentation-player'
+import type { Slide, SlideTheme } from '@/types/slides'
+import type { PlayerNavigation, PlayerState, PresentationPlayer } from 'pptist-presentation-player'
 
-const AUDIENCE_SYNC_CHANNEL = 'pptist-audience-sync'
+import { audienceChannel } from '@/configs/presentationPlayer'
+import { findVisibleSlideIndex } from '@/utils/slide'
 
-type SyncMessage =
+export type SyncMessage =
+  | { type: 'NAVIGATE'; intent: PlayerNavigation }
   | { type: 'PLAYER_STATE'; slideIndex: number; stepIndex: number }
   | { type: 'REQUEST_STATE' }
-  | { type: 'INIT_STATE'; slideIndex: number; animationIndex: number; slides: Slide[]; viewportSize: number; viewportRatio: number }
+  | { type: 'INIT_STATE'; slideIndex: number; animationIndex: number; theme: SlideTheme; slides: Slide[]; viewportSize: number; viewportRatio: number }
   | { type: 'REQUEST_WRITING_BOARD' }
   | { type: 'WRITING_BOARD_UPDATE'; dataURL: string; blackboard: boolean }
   | { type: 'WRITING_BOARD_CLOSE' }
@@ -24,7 +26,11 @@ export default () => {
   const { slides, slideIndex, viewportSize, viewportRatio } = storeToRefs(slidesStore)
   const isAudienceMode = new URLSearchParams(window.location.search).get('mode') === 'audience'
 
-  const animationIndex = ref(0)
+  const prevVisibleIndex = computed(() => findVisibleSlideIndex(slides.value, slideIndex.value, -1))
+  const nextVisibleIndex = computed(() => findVisibleSlideIndex(slides.value, slideIndex.value, 1))
+  const firstVisibleIndex = computed(() => findVisibleSlideIndex(slides.value, -1, 1))
+  const lastVisibleIndex = computed(() => findVisibleSlideIndex(slides.value, slides.value.length, -1))
+  const { stepIndex: animationIndex } = storeToRefs(useScreenStore())
   const dependencyPlayer = shallowRef<PresentationPlayer | null>(null)
   const autoPlayTimer = ref(0)
   const autoPlayInterval = ref(2500)
@@ -32,7 +38,7 @@ export default () => {
 
   let syncChannel: BroadcastChannel | null = null
   if (!isAudienceMode) {
-    syncChannel = new BroadcastChannel(AUDIENCE_SYNC_CHANNEL)
+    syncChannel = new BroadcastChannel(audienceChannel())
     syncChannel.onmessage = ({ data }: MessageEvent<SyncMessage>) => {
       if (data.type !== 'REQUEST_STATE') return
       syncChannel!.postMessage({
@@ -41,9 +47,16 @@ export default () => {
         animationIndex: animationIndex.value,
         viewportSize: viewportSize.value,
         viewportRatio: viewportRatio.value,
-        slides: JSON.parse(JSON.stringify(slides.value)),
+        theme: JSON.parse(JSON.stringify(slidesStore.theme)),
+        slides: JSON.parse(JSON.stringify(slides.value.map(slide => ({
+          ...slide, notes: undefined, remark: undefined,
+        })))),
       } as SyncMessage)
     }
+  }
+
+  const broadcastNavigation = (intent: PlayerNavigation) => {
+    syncChannel?.postMessage({ type: 'NAVIGATE', intent } satisfies SyncMessage)
   }
 
   const closeAutoPlay = () => {
@@ -62,11 +75,11 @@ export default () => {
         stepIndex: state.stepIndex,
       } as SyncMessage)
     }
-    if (!state.ended) return
-    if (loopPlay.value && dependencyPlayer.value) {
+    if (!state.ended || isAudienceMode) return
+    if (loopPlay.value && dependencyPlayer.value && firstVisibleIndex.value !== -1) {
       queueMicrotask(() => {
         const player = dependencyPlayer.value
-        if (player?.state.ended) player.goTo(0)
+        if (player?.state.ended && firstVisibleIndex.value >= 0) player.goTo(firstVisibleIndex.value)
       })
     }
     else closeAutoPlay()
@@ -75,8 +88,9 @@ export default () => {
   const attachPresentationPlayer = (player: PresentationPlayer | null) => {
     dependencyPlayer.value = player
     if (!player) return
-    player.goToStep(slideIndex.value, animationIndex.value)
-    syncPresentationPlayerState(player.state)
+    if (player.state.slideIndex !== slideIndex.value || player.state.stepIndex !== animationIndex.value) {
+      player.goToStep(slideIndex.value, animationIndex.value)
+    }
   }
 
   watch(slideIndex, index => {
@@ -85,7 +99,7 @@ export default () => {
     }
   })
 
-  const atStart = (state: PlayerState) => state.slideIndex === 0 && state.stepIndex === 0
+  const atStart = (state: PlayerState) => state.slideIndex === firstVisibleIndex.value && state.stepIndex === 0
 
   const execPrev = async () => {
     const player = dependencyPlayer.value
@@ -119,23 +133,6 @@ export default () => {
     loopPlay.value = loop
   }
 
-  const touchInfo = ref<{ x: number; y: number } | null>(null)
-  const touchStartListener = (event: TouchEvent) => {
-    touchInfo.value = {
-      x: event.changedTouches[0].pageX,
-      y: event.changedTouches[0].pageY,
-    }
-  }
-  const touchEndListener = (event: TouchEvent) => {
-    if (!touchInfo.value) return
-    const offsetX = Math.abs(touchInfo.value.x - event.changedTouches[0].pageX)
-    const offsetY = event.changedTouches[0].pageY - touchInfo.value.y
-    touchInfo.value = null
-    if (Math.abs(offsetY) <= offsetX || Math.abs(offsetY) <= 50) return
-    if (offsetY > 0) void execPrev()
-    else void execNext()
-  }
-
   const turnSlideToIndex = (index: number) => {
     const boundedIndex = Math.min(Math.max(index, 0), Math.max(0, slides.value.length - 1))
     if (dependencyPlayer.value) {
@@ -148,24 +145,34 @@ export default () => {
     }
   }
 
-  const turnSlideToId = (id: string) => {
-    const index = slides.value.findIndex(slide => slide.id === id)
-    if (index !== -1) turnSlideToIndex(index)
+  const navigationMenu = () => [
+    { text: '上一页', subText: '↑ ←', index: prevVisibleIndex.value },
+    { text: '下一页', subText: '↓ →', index: nextVisibleIndex.value },
+    { text: '第一页', index: firstVisibleIndex.value },
+    { text: '最后一页', index: lastVisibleIndex.value },
+  ].map(({ index, ...item }) => ({
+    ...item,
+    disable: index < 0 || index === slideIndex.value,
+    handler: () => {
+      if (index >= 0) turnSlideToIndex(index)
+    },
+  }))
+
+  const syncPresentationPlayerCursor = (index: number, step: number) => {
+    const player = dependencyPlayer.value
+    if (!player || (player.state.slideIndex === index && player.state.stepIndex === step)) return
+    player.goToStep(index, step)
   }
 
-  const turnPrevSlide = () => turnSlideToIndex(slideIndex.value - 1)
-  const turnNextSlide = () => turnSlideToIndex(slideIndex.value + 1)
-
-  const syncPresentationPlayerCursor = (targetSlideIndex: number, targetStepIndex: number) => {
-    const boundedSlideIndex = Math.min(Math.max(targetSlideIndex, 0), Math.max(0, slides.value.length - 1))
-    const boundedStepIndex = Math.max(0, targetStepIndex)
-    if (slideIndex.value !== boundedSlideIndex) slidesStore.updateSlideIndex(boundedSlideIndex)
-    animationIndex.value = boundedStepIndex
-    dependencyPlayer.value?.goToStep(boundedSlideIndex, boundedStepIndex)
-  }
-
-  const restoreAnimationState = (targetIndex: number) => {
-    syncPresentationPlayerCursor(slideIndex.value, targetIndex)
+  // Only the live channel plays effects. A late viewer seeks directly to the
+  // snapshot and never replays previous actions or widget callbacks.
+  const mirrorNavigation = (intent: PlayerNavigation) => {
+    const player = dependencyPlayer.value
+    if (!player) return
+    syncPresentationPlayerCursor(intent.from.slideIndex, intent.from.stepIndex)
+    if (intent.type === 'next') void player.next()
+    else if (intent.type === 'previous') void player.previous()
+    else if (intent.type === 'goTo') player.goTo(intent.slideIndex)
   }
 
   const laserPen = ref(false)
@@ -190,11 +197,10 @@ export default () => {
     }
   })
 
-  const broadcastExit = () => syncChannel?.postMessage({ type: 'EXIT' } as SyncMessage)
-
   onUnmounted(() => {
     closeAutoPlay()
     document.removeEventListener('mousemove', throttledHandleLaserMove)
+    throttledHandleLaserMove.cancel()
     syncChannel?.close()
   })
 
@@ -206,19 +212,14 @@ export default () => {
     closeAutoPlay,
     loopPlay,
     setLoopPlay,
-    touchStartListener,
-    touchEndListener,
-    turnPrevSlide,
-    turnNextSlide,
+    navigationMenu,
     turnSlideToIndex,
-    turnSlideToId,
     execPrev,
     execNext,
-    animationIndex,
-    restoreAnimationState,
+    broadcastNavigation,
+    mirrorNavigation,
     syncPresentationPlayerCursor,
     laserPen,
-    broadcastExit,
     attachPresentationPlayer,
     syncPresentationPlayerState,
   }

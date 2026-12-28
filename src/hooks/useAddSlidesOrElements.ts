@@ -2,8 +2,9 @@ import { storeToRefs } from 'pinia'
 import { nanoid } from 'nanoid'
 import { useSlidesStore, useMainStore } from '@/store'
 import type { PPTElement, Slide } from '@/types/slides'
-import { presentationMorphKeyForCopy } from '@pptist/presentation-core'
+import { findVisibleSlideIndex, presentationMorphKeyForCopy } from '@pptist/presentation-core'
 import { createSlideIdMap, createElementIdMap, getElementRange, remapLineConnections, remapWidgetStateKeyForCopy } from '@/utils/element'
+import { copyGroupAnimations, type CopiedGroupAnimation } from '@/utils/animation'
 import useHistorySnapshot from '@/hooks/useHistorySnapshot'
 
 export default () => {
@@ -17,7 +18,8 @@ export default () => {
    * 添加指定的元素数据（一组）
    * @param elements 元素列表数据
    */
-  const addElementsFromData = (elements: PPTElement[], options?: { sourceSlideId?: string }) => {
+  const addElementsFromData = (elements: PPTElement[], options?: { sourceSlideId?: string; groupAnimations?: CopiedGroupAnimation[] }) => {
+    if (!elements.length) return
     const { groupIdMap, elIdMap } = createElementIdMap(elements)
     const preserveMorphIdentity = !!options?.sourceSlideId && options.sourceSlideId !== currentSlide.value.id
 
@@ -64,6 +66,10 @@ export default () => {
       if (element.groupId) element.groupId = groupIdMap[element.groupId]
     }
     slidesStore.addElement(elements)
+    if (options?.groupAnimations?.length) {
+      slidesStore.updateSlide(copyGroupAnimations(options.groupAnimations, groupIdMap, currentSlide.value))
+    }
+    mainStore.setActiveGroupElementId('')
     mainStore.setActiveElementIdList(Object.values(elIdMap))
     addHistorySnapshot()
   }
@@ -72,16 +78,18 @@ export default () => {
    * 添加指定的页面数据
    * @param slide 页面数据
    */
-  const addSlidesFromData = (slides: Slide[]) => {
+  const addSlidesFromData = (slides: Slide[], preserveIdentity = true) => {
+    if (!slides.length) return
     const slideIdMap = createSlideIdMap(slides)
-    const newSlides = slides.map(slide => {
-      const { groupIdMap, elIdMap } = createElementIdMap(slide.elements)
+    const elementMaps = slides.map(slide => createElementIdMap(slide.elements))
+    const newSlides = slides.map((slide, index) => {
+      const { groupIdMap, elIdMap } = elementMaps[index]
 
       for (const element of slide.elements) {
         const oldId = element.id
         const newId = elIdMap[oldId]
-        const morphKey = presentationMorphKeyForCopy(element, newId, true)
-        remapWidgetStateKeyForCopy(element, newId, true)
+        const morphKey = presentationMorphKeyForCopy(element, newId, preserveIdentity)
+        remapWidgetStateKeyForCopy(element, newId, preserveIdentity)
         remapLineConnections(element, elIdMap)
         element.id = newId
         if (morphKey) element.morphKey = morphKey
@@ -134,13 +142,22 @@ export default () => {
         }
       }
       if (slide.transition?.morph) {
-        // Object links are page-pair specific. A copied slide keeps automatic
-        // identities, but stale links/exclusions from its old predecessor must
-        // not be applied to the new page pair.
+        // 手工关联只接受同批的上一可见页。排除项属于目标页，单页粘贴也不应自动重连。
+        const previousIndex = findVisibleSlideIndex(slides, index, -1)
+        const fromIds = elementMaps[previousIndex]?.elIdMap
+        const morph = slide.transition.morph
+        const links = fromIds && morph.links?.flatMap(link => {
+          const fromElementId = fromIds[link.fromElementId]
+          const toElementId = elIdMap[link.toElementId]
+          return fromElementId && toElementId ? [{ fromElementId, toElementId }] : []
+        })
+        const excluded = morph.excludedToElementIds?.map(id => elIdMap[id]).filter(Boolean)
         slide.transition = {
           ...slide.transition,
           morph: {
-            mode: slide.transition.morph.mode,
+            mode: morph.mode,
+            ...(links?.length && { links }),
+            ...(excluded?.length && { excludedToElementIds: excluded }),
           },
         }
       }

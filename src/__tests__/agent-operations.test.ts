@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { PresentationContent } from '../types/cloud'
-import { applyAgentOperations, assertAgentDocument } from '../agent/operations'
+import { applyAgentOperations, assertAgentDocument, sanitizeAgentDocument } from '../agent/operations'
 
 const presentation = (): PresentationContent => ({
-  schemaVersion: 5, title: 'Test', width: 1000, height: 562.5,
+  schemaVersion: 6, title: 'Test', width: 1000, height: 562.5,
   theme: { themeColors: ['#123456'], fontColor: '#333', fontName: '', backgroundColor: '#fff', outline: {}, shadow: { h: 0, v: 0, blur: 0, color: '#000' } },
   slides: [{ id: 'slide-a', elements: [{ id: 'text-a', type: 'text', left: 10, top: 10, width: 400, height: 80, rotate: 0, content: '<p>Original</p>', defaultFontName: '', defaultColor: '#333', morphKey: 'identity-a' }] }], lastSlideIndex: 0,
 })
@@ -54,4 +54,16 @@ test('slide reordering cannot silently invalidate manual Morph links', () => {
   const input = presentation()
   input.slides.push({ id: 'slide-b', elements: [{ ...input.slides[0].elements[0], id: 'text-b' }], transition: { type: 'morph', duration: 500, morph: { mode: 'byObject', links: [{ fromElementId: 'text-a', toElementId: 'text-b' }] } } })
   assert.throws(() => applyAgentOperations(input, [{ type: 'slide.order', slideIds: ['slide-b', 'slide-a'] }], sanitize), /dependent references/)
+})
+
+test('a hidden note between Morph pages does not invalidate a visible association', () => {
+  const input = presentation()
+  input.slides.push({ id: 'spare', hidden: true, elements: [] })
+  input.slides.push({
+    id: 'slide-b', elements: [{ ...input.slides[0].elements[0], id: 'text-b' }],
+    transition: { type: 'morph', duration: 500, morph: { mode: 'byObject', links: [
+      { fromElementId: 'text-a', toElementId: 'text-b' },
+    ] } },
+  })
+  assert.doesNotThrow(() => sanitizeAgentDocument(input, sanitize))
 })

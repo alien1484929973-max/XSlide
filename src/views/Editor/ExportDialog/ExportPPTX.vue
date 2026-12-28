@@ -63,11 +63,20 @@
           提示：1. 支持导出格式：avi、mp4、mov、wmv、mp3、wav；2. 跨域资源无法导出。
         </div>
         <div class="compatibility" :class="`status-${compatibility.status}`">
-          <strong>动画兼容性：{{ compatibilityLabel }}</strong>
+          <strong>{{ compatibilityLabel }}</strong>
           <span>精确 {{ compatibility.counts.exact }} · 近似 {{ compatibility.counts.approximate }} · 静态化 {{ compatibility.counts.flattened }} · 不支持 {{ compatibility.counts.unsupported }}</span>
-          <small v-if="compatibility.issues.length">{{ compatibility.issues[0].message }}</small>
+          <details v-if="issuesByPage.length">
+            <summary>查看 {{ issuesByPage.length }} 页的兼容性详情</summary>
+            <ol>
+              <li v-for="page in issuesByPage" :key="page.number">
+                <strong>第 {{ page.number }} 页</strong>
+                <div v-for="(message, index) in page.messages" :key="index">{{ message }}</div>
+              </li>
+            </ol>
+          </details>
         </div>
       </template>
+      <div class="tip" v-else>每页导出为一张图片，无法编辑对象、播放动画或恢复互动原稿。</div>
     </div>
     <div class="btns">
       <Button class="btn export" type="primary" @click="execExport()"><i-icon-park-outline:download /> 导出 PPTX</Button>
@@ -122,8 +131,18 @@ const renderSlides = computed(() => {
   return selectedSlides.value
 })
 const compatibility = computed(() => analyzePptxExportCompatibility(selectedSlides.value))
+const issuesByPage = computed(() => {
+  const pageNumbers = new Map(slides.value.map((slide, i) => [slide.id, i + 1]))
+  const grouped = new Map<string, string[]>()
+  for (const issue of compatibility.value.issues) {
+    const messages = grouped.get(issue.slideId)
+    if (messages) messages.push(issue.message)
+    else grouped.set(issue.slideId, [issue.message])
+  }
+  return Array.from(grouped, ([id, messages]) => ({ number: pageNumbers.get(id), messages }))
+})
 const compatibilityLabel = computed(() => ({
-  exact: '精确',
+  exact: '未发现已知的导出差异',
   approximate: '包含近似效果',
   flattened: '包含静态化内容',
   unsupported: '包含无法导出的动画',
@@ -135,7 +154,7 @@ const execExport = () => {
   } 
   else {
     const slideRefs = imageThumbnailsRef.value!.querySelectorAll('.export-thumbnail')
-    exportImagePPTX(slideRefs)
+    exportImagePPTX(slideRefs, selectedSlides.value)
   }
 }
 </script>
@@ -171,7 +190,7 @@ const execExport = () => {
     display: flex;
     justify-content: center;
     align-items: center;
-    margin-bottom: 25px;
+    margin-bottom: 18px;
   }
 
   .title {
@@ -191,7 +210,7 @@ const execExport = () => {
 
   .tip {
     font-size: 12px;
-    color: #aaa;
+    color: #64748b;
     line-height: 1.8;
     margin-top: 10px;
   }
@@ -202,7 +221,13 @@ const execExport = () => {
     padding: 9px 10px;
     border-left: 3px solid #22c55e;
     background: #f8fafc;
-    font-size: 11px;
+    font-size: 12px;
+    max-height: 132px;
+    overflow: auto;
+    line-height: 1.5;
+    summary { cursor: pointer; color: $themeColor; }
+    ol { margin: 6px 0 0; padding: 0; list-style: none; }
+    li + li { margin-top: 8px; }
 
     span, small { color: #64748b; }
     &.status-approximate { border-color: #f59e0b; }

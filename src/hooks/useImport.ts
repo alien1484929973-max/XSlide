@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import { storeToRefs } from 'pinia'
-import type { Shape, BaseElement, Chart, ChartItem, Element, ScatterSeries } from 'pptxtojson'
+import type { parse as parsePptx, Shape, BaseElement, Border, Chart, ChartItem, Element, ScatterSeries, Table } from 'pptxtojson'
 import { nanoid } from 'nanoid'
 import tinycolor from 'tinycolor2'
 import { analyzePresentationResources, readPlayerDocument } from 'pptist-presentation-player'
@@ -10,6 +10,7 @@ import {
   presentationTableHeightsFromPptx,
   type SlideTransition,
 } from '@pptist/presentation-core'
+import { SVGPathData } from 'svg-pathdata'
 import { useSlidesStore } from '@/store'
 import { decrypt } from '@/utils/crypto'
 import { isFloatEqual } from '@/utils/common'
@@ -19,15 +20,20 @@ import useSlideHandler from '@/hooks/useSlideHandler'
 import useHistorySnapshot from './useHistorySnapshot'
 import useMediaUpload from './useMediaUpload'
 import message from '@/utils/message'
+import modal from '@/utils/modal'
 import { mediaUploadErrorMessage } from '@/services/media'
 import { migratePresentation } from '@/utils/presentation'
 import type { MediaKind } from '@/types/media'
-import { getSvgPathRange, toPoints } from '@/utils/svgPathParser'
+import { toPoints } from '@/utils/svgPathParser'
 import { loadGoogleFonts } from '@/utils/font'
 import {
   applyImportedIdentity,
   assignPptxElementSources,
+  fitPptxPage,
+  importPptxTextInset,
   pptxArrowKeypointValues,
+  pptxMathFallback,
+  scalePptxTableFonts,
   transitionTurningMode,
   type SourceAwareElement,
 } from '@/utils/pptxImport'
@@ -36,6 +42,7 @@ import type {
   Slide,
   TableCellStyle,
   TableCell,
+  TextInset,
   ChartType,
   SlideBackground,
   PPTShapeElement,
@@ -94,6 +101,89 @@ const convertImportedChart = (input: Chart) => {
   }
   if (!data.series.length || !data.series[0]?.length) return null
   return { chart, data }
+}
+
+const hasImportedText = (content: string) => {
+  if (!content) return false
+  const doc = new DOMParser().parseFromString(content, 'text/html')
+  return !!doc.body.textContent?.trim()
+}
+
+const getCustomLinePoints = (shape: Shape): [[number, number], [number, number]] | null => {
+  if (shape.shapType !== 'custom' || !shape.path) return null
+
+  try {
+    const parsed = new SVGPathData(shape.path)
+    const [move, segment] = parsed.commands
+    if (parsed.commands.length === 2 && move.type === SVGPathData.MOVE_TO &&
+      (segment.type === SVGPathData.LINE_TO || segment.type === SVGPathData.HORIZ_LINE_TO || segment.type === SVGPathData.VERT_LINE_TO)) {
+      const [start, end] = parsed.toAbs().normalizeHVZ().commands
+      if ('x' in start && 'y' in start && 'x' in end && 'y' in end &&
+        [start.x, start.y, end.x, end.y].every(Number.isFinite) && (start.x !== end.x || start.y !== end.y)) {
+        return [[start.x, start.y], [end.x, end.y]]
+      }
+    }
+  }
+  catch {
+    // Some zero-axis custom paths from the parser contain NaN on that axis only.
+  }
+
+  if (!shape.strokeOnly) return null
+  const axis = shape.width === 0 && shape.height > 0 ? 0 : shape.height === 0 && shape.width > 0 ? 1 : -1
+  if (axis === -1) return null
+  const match = /^\s*M\s*([^ML]+)\s*L\s*([^ML]+)\s*$/.exec(shape.path)
+  if (!match) return null
+  const points = match.slice(1).map(point => point.trim().split(/[\s,]+/))
+  if (!points.every(point => point.length === 2 &&
+    (point[axis] === 'NaN' || Number(point[axis]) === 0) && Number.isFinite(Number(point[1 - axis]))) ||
+    Number(points[0][1 - axis]) === Number(points[1][1 - axis])) return null
+
+  return points.map(point => axis === 0 ? [0, Number(point[1])] : [Number(point[0]), 0]) as [[number, number], [number, number]]
+}
+
+const getImportedShapeGeometry = (shape: Shape, linePoints?: [[number, number], [number, number]] | null): Pick<PPTShapeElement, 'path' | 'viewBox'> | null => {
+  if (!shape.path) return null
+
+  if (linePoints) {
+    const minX = Math.min(linePoints[0][0], linePoints[1][0])
+    const minY = Math.min(linePoints[0][1], linePoints[1][1])
+    const width = Math.abs(linePoints[1][0] - linePoints[0][0])
+    const height = Math.abs(linePoints[1][1] - linePoints[0][1])
+    const box = shape.pathViewBox
+    const hasViewBox = box && [box.x, box.y, box.width, box.height].every(Number.isFinite) && box.width > 0 && box.height > 0
+    if (!hasViewBox && (width === 0 || height === 0)) {
+      const x = box && Number.isFinite(box.x) ? box.x : minX
+      const y = box && Number.isFinite(box.y) ? box.y : minY
+      return {
+        path: `M ${linePoints[0][0] - x} ${linePoints[0][1] - y} L ${linePoints[1][0] - x} ${linePoints[1][1] - y}`,
+        viewBox: [box && box.width > 0 ? box.width : width || 1, box && box.height > 0 ? box.height : height || 1],
+      }
+    }
+  }
+
+  try {
+    const parsed = new SVGPathData(shape.path)
+    if (!parsed.commands.some(command => command.type !== SVGPathData.MOVE_TO && command.type !== SVGPathData.CLOSE_PATH)) return null
+    if (parsed.commands.some(command => Object.values(command).some(value => typeof value === 'number' && !Number.isFinite(value)))) return null
+
+    const viewBox = shape.pathViewBox
+    if (viewBox && [viewBox.x, viewBox.y, viewBox.width, viewBox.height].every(Number.isFinite) && viewBox.width > 0 && viewBox.height > 0) {
+      const path = viewBox.x || viewBox.y ? parsed.toAbs().translate(-viewBox.x, -viewBox.y).encode() : shape.path
+      return { path, viewBox: [viewBox.width, viewBox.height] }
+    }
+
+    const { minX, minY, maxX, maxY } = parsed.getBounds()
+    const width = maxX - minX
+    const height = maxY - minY
+    if (![minX, minY, width, height].every(Number.isFinite) || width <= 0 || height <= 0) return null
+    return {
+      path: minX || minY ? parsed.toAbs().translate(-minX, -minY).encode() : shape.path,
+      viewBox: [width, height],
+    }
+  }
+  catch {
+    return null
+  }
 }
 
 const vAlignMap: Record<string, TextAlignVertical> = {
@@ -385,6 +475,44 @@ const getParagraphMetrics = (html: string, ratio: number) => {
   }
 }
 
+const getImportedCellLineHeight = (container: HTMLElement) => {
+  let total = 0, count = 0
+  for (const p of container.querySelectorAll('p')) {
+    const raw = p.style.lineHeight
+    let value = Number(raw)
+    if (raw.endsWith('pt')) {
+      let maxFontSize = 0
+      for (const el of [p, ...p.querySelectorAll<HTMLElement>('[style]')]) {
+        if (el.style.fontSize.endsWith('pt')) maxFontSize = Math.max(maxFontSize, parseFloat(el.style.fontSize))
+      }
+      value = parseFloat(raw) / maxFontSize
+    }
+    if (!Number.isFinite(value) || value <= 0) continue
+    total += value
+    count++
+  }
+  return count ? +(total / count).toFixed(4) : undefined
+}
+
+const getImportedTablePadding = (cells: Table['data'][number], ratio: number) => {
+  const padding: TextInset = [0, 0, 0, 0]
+  let hasMargin = false
+  const toPx = (value?: number) => {
+    if (value === undefined || !Number.isFinite(value) || value < 0) return 5
+    hasMargin = true
+    return value * ratio
+  }
+  for (const cell of cells) {
+    const { t, r, b, l } = cell.margins || {}
+    padding[0] += toPx(t)
+    padding[1] += toPx(r)
+    padding[2] += toPx(b)
+    padding[3] += toPx(l)
+  }
+  if (!hasMargin) return undefined
+  return padding.map(value => +(value / cells.length).toFixed(3)) as TextInset
+}
+
 export default () => {
   const slidesStore = useSlidesStore()
   const { theme, viewportRatio, viewportSize } = storeToRefs(slidesStore)
@@ -396,7 +524,7 @@ export default () => {
 
   const exporting = ref(false)
 
-  type ParsedPptx = Awaited<ReturnType<typeof parse>>
+  type ParsedPptx = Awaited<ReturnType<typeof parsePptx>>
   type ImportedFill = {
     type?: string
     value?: { ref?: string; base64?: string; blob?: string }
@@ -512,11 +640,40 @@ export default () => {
     await Promise.all(Array.from({ length: Math.min(2, tasks.length) }, worker))
   }
 
-  const applyImportedPresentation = (input: unknown, cover: boolean) => {
-    const { title, slides, theme: importedTheme, width, height } = migratePresentation(input)
-    const aspectRatio = getAspectRatio(width, height)
+  const canReplaceCanvas = () => {
+    const first = slidesStore.slides[0]
+    if (!first) return true
+    if (!isEmptySlide.value || first.hidden || first.remark || first.notes?.length || first.sectionTag) return false
+    const background = first.background
+    return !background || (background.type === 'solid' && background.color === theme.value.backgroundColor)
+  }
 
-    if (cover || isEmptySlide.value) {
+  const chooseImportMode = async (width: number, height: number, cover: boolean) => {
+    if (cover || canReplaceCanvas()) return 'replace'
+    const currentWidth = viewportSize.value
+    const currentHeight = currentWidth * viewportRatio.value
+    if (isFloatEqual(width, currentWidth, 0.01) && isFloatEqual(height, currentHeight, 0.01)) return 'append'
+    const size = (w: number, h: number) => `${+w.toFixed(2)} × ${+h.toFixed(2)}`
+    const choice = await modal.choose(
+      `当前画布为 ${size(currentWidth, currentHeight)}，导入页面为 ${size(width, height)}。追加后页面内容可能超出画布。替换会移除当前所有页面并采用导入尺寸。`,
+      { title: '页面尺寸不同', okText: '继续追加', alternativeText: '替换当前文稿' },
+    )
+    if (choice === 'cancel') return 'cancel'
+    return choice === 'alternative' ? 'replace' : 'append'
+  }
+
+  const auditAndApplyImportedPresentation = async (input: unknown, cover: boolean) => {
+    const presentation = await readPlayerDocument(input)
+    if (!presentation.slides.length) {
+      message.error('文稿中没有可导入的幻灯片')
+      return
+    }
+    const { title, slides, theme: importedTheme, width, height } = migratePresentation(presentation)
+    const mode = await chooseImportMode(width, height, cover)
+    if (mode === 'cancel') return
+    const resources = analyzePresentationResources(presentation)
+    if (mode === 'replace') {
+      const aspectRatio = getAspectRatio(width, height)
       slidesStore.updateSlideIndex(0)
       slidesStore.setSlides(slides, importedTheme || {})
       if (title) slidesStore.setTitle(title)
@@ -525,16 +682,10 @@ export default () => {
       addHistorySnapshot()
     }
     else addSlidesFromData(slides)
-  }
-
-  const auditAndApplyImportedPresentation = async (input: unknown, cover: boolean) => {
-    const presentation = await readPlayerDocument(input)
-    const resources = analyzePresentationResources(presentation)
     if (!resources.portable) {
       const blocking = resources.issues.filter(issue => issue.severity === 'blocking').length
       message.warning(`文稿已导入，但包含 ${blocking} 个不可移植资源；对外播放前请改为可访问链接`)
     }
-    applyImportedPresentation(presentation, cover)
   }
 
   // JSON and external consumers use the exact same parser/schema gate from the package.
@@ -614,11 +765,43 @@ export default () => {
     return ''
   }
 
-  const parseLineElement = (el: Shape, ratio: number) => {
+  const parseLineElement = (el: Shape, ratio: number, customPoints?: [[number, number], [number, number]] | null) => {
     let start: [number, number] = [0, 0]
     let end: [number, number] = [0, 0]
     let rotateOffset: [number, number] = [0, 0]
-    if (!el.isFlipV && !el.isFlipH) { // 右下
+    let left = el.left
+    let top = el.top
+    if (customPoints) {
+      const minX = Math.min(customPoints[0][0], customPoints[1][0])
+      const minY = Math.min(customPoints[0][1], customPoints[1][1])
+      const spanX = Math.abs(customPoints[1][0] - customPoints[0][0])
+      const spanY = Math.abs(customPoints[1][1] - customPoints[0][1])
+      const box = el.pathViewBox
+      const angle = (el.rotate || 0) * Math.PI / 180
+      const mapped = customPoints.map(point => {
+        let x = box && Number.isFinite(box.width) && box.width > 0
+          ? (point[0] - box.x) / box.width * el.width
+          : spanX ? (point[0] - minX) / spanX * el.width : 0
+        let y = box && Number.isFinite(box.height) && box.height > 0
+          ? (point[1] - box.y) / box.height * el.height
+          : spanY ? (point[1] - minY) / spanY * el.height : 0
+        if (el.isFlipH) x = el.width - x
+        if (el.isFlipV) y = el.height - y
+        const dx = x - el.width / 2
+        const dy = y - el.height / 2
+        return [
+          dx * Math.cos(angle) - dy * Math.sin(angle) + el.width / 2,
+          dx * Math.sin(angle) + dy * Math.cos(angle) + el.height / 2,
+        ] as [number, number]
+      })
+      const offsetX = Math.min(mapped[0][0], mapped[1][0])
+      const offsetY = Math.min(mapped[0][1], mapped[1][1])
+      left += offsetX
+      top += offsetY
+      start = [mapped[0][0] - offsetX, mapped[0][1] - offsetY]
+      end = [mapped[1][0] - offsetX, mapped[1][1] - offsetY]
+    }
+    else if (!el.isFlipV && !el.isFlipH) { // 右下
       start = [0, 0]
       end = [el.width, el.height]
     }
@@ -638,16 +821,25 @@ export default () => {
     const data: PPTLineElement = {
       type: 'line',
       id: nanoid(10),
-      width: +((el.borderWidth || 1) * ratio).toFixed(2),
-      left: el.left,
-      top: el.top,
+      width: +((el.borderWidth ?? 1) * ratio).toFixed(2),
+      left,
+      top,
       start,
       end,
       style: el.borderType,
       color: el.borderColor,
       points: [parseLineEnd(el.headEnd), parseLineEnd(el.tailEnd)]
     }
-    if (el.rotate) {
+    if (el.link) data.link = { type: 'web', target: el.link }
+    if (el.shadow) {
+      data.shadow = {
+        h: el.shadow.h * ratio,
+        v: el.shadow.v * ratio,
+        blur: el.shadow.blur * ratio,
+        color: el.shadow.color,
+      }
+    }
+    if (el.rotate && !customPoints) {
       const { start, end, offset } = rotateLine(data, el.rotate)
 
       data.start = start
@@ -671,8 +863,8 @@ export default () => {
           if (!('x' in point) || !('y' in point)) return null
           if (typeof point.x !== 'number' || typeof point.y !== 'number') return null
 
-          let x = el.pathViewBox?.width ? point.x / el.pathViewBox.width * el.width : point.x * ratio
-          let y = el.pathViewBox?.height ? point.y / el.pathViewBox.height * el.height : point.y * ratio
+          let x = el.pathViewBox?.width ? (point.x - el.pathViewBox.x) / el.pathViewBox.width * el.width : point.x * ratio
+          let y = el.pathViewBox?.height ? (point.y - el.pathViewBox.y) / el.pathViewBox.height * el.height : point.y * ratio
 
           if (el.isFlipH) x = el.width - x
           if (el.isFlipV) y = el.height - y
@@ -809,68 +1001,64 @@ export default () => {
   }
 
   // 导入PPTX文件
-  const importPPTXFile = (files: FileList | File[], options?: { cover?: boolean; fixedViewport?: boolean }) => {
-    const defaultOptions = {
-      cover: false,
-      fixedViewport: false, 
-    }
-    const { cover, fixedViewport } = { ...defaultOptions, ...options }
-
+  const importPPTXFile = async (files: FileList | File[], options?: { cover?: boolean; fixedViewport?: boolean }) => {
+    const { cover = false, fixedViewport = false } = options || {}
     const file = files[0]
-    if (!file) return
+    if (!file || exporting.value) return
 
     exporting.value = true
-
-    const shapeList: ShapePoolItem[] = []
-    for (const item of SHAPE_LIST) {
-      shapeList.push(...item.children)
-    }
-    
-    const reader = new FileReader()
-    reader.onload = async e => {
-      let json = null
-      try {
-        const arrayBuffer = e.target!.result as ArrayBuffer
-        // Read the lightweight OOXML metadata first instead of opening the same
-        // archive twice in parallel; large presentations otherwise have a much
-        // higher peak memory footprint.
-        const importMetadata = await parsePptxImportMetadata(arrayBuffer).catch(() => ({ slides: [] }))
-        const { parse } = await import('pptxtojson')
-        const parsedPresentation = await parse(arrayBuffer, {
-          imageMode: 'blob',
-          videoMode: 'blob',
-          audioMode: 'blob',
-          singleLineSpacingFactor: 1.15,
-        })
-        await materializePptxMedia(parsedPresentation)
-        json = { ...parsedPresentation, importMetadata }
+    try {
+      const arrayBuffer = await file.arrayBuffer()
+      // Read metadata first so choosing the original never starts a media upload.
+      const metadata = await parsePptxImportMetadata(arrayBuffer)
+      if (metadata.hasEmbeddedSource) {
+        const choice = await modal.choose(
+          '互动原稿保留导出时的互动组件和动画。若在 PowerPoint 或 WPS 中修改过，请读取 PPTX 版面，互动组件会以静态内容显示。',
+          { title: '选择导入内容', okText: '恢复互动原稿', alternativeText: '读取 PPTX 版面' },
+        )
+        if (choice === 'cancel') return
+        if (choice === 'confirm') {
+          try {
+            await auditAndApplyImportedPresentation(arrayBuffer, cover)
+          }
+          catch {
+            message.error('无法恢复互动原稿，请重新导入并选择“读取 PPTX 版面”')
+          }
+          return
+        }
       }
-      catch (error) {
-        exporting.value = false
-        const uploadMessage = mediaUploadErrorMessage(error)
-        message.error(uploadMessage === '媒体上传失败，请稍后重试'
-          ? '无法正确读取或解析该PPTX文件'
-          : `PPTX媒体上传失败：${uploadMessage}`)
+
+      const { parse } = await import('pptxtojson')
+      const json = await parse(arrayBuffer, {
+        imageMode: 'blob',
+        videoMode: 'blob',
+        audioMode: 'blob',
+        singleLineSpacingFactor: 1.15,
+      })
+      if (!json.slides.length) {
+        message.error('PPTX 中没有可导入的幻灯片')
         return
       }
-
-      if (json.usedFonts && json.usedFonts.length) loadGoogleFonts(json.usedFonts)
-
-      let ratio = 96 / 72
-      const width = json.size.width
-      const height = json.size.height
-
+      const { width, height } = json.size
+      if (![width, height].every(value => Number.isFinite(value) && value > 0)) {
+        message.error('无法读取 PPTX 页面尺寸')
+        return
+      }
+      await materializePptxMedia(json)
+      if (json.usedFonts?.length) loadGoogleFonts(json.usedFonts)
+      const replacing = cover || canReplaceCanvas()
+      const fit = replacing ? null : fitPptxPage(width, height, viewportSize.value, viewportSize.value * viewportRatio.value)
+      const ratio = fit?.ratio ?? (fixedViewport ? viewportSize.value / width : 96 / 72)
       const aspectRatio = getAspectRatio(width, height)
-      
-      if (fixedViewport) ratio = 1000 / width
-      else slidesStore.setViewportSize(width * ratio)
-
-      slidesStore.setTheme({ themeColors: json.themeColors })
+      const themeColors = json.themeColors?.length ? json.themeColors : theme.value.themeColors
+      const shapeList: ShapePoolItem[] = SHAPE_LIST.flatMap(group => group.children)
+      const metadataAligned = metadata.slides.length === json.slides.length
 
       const slides: Slide[] = []
+      let mathFallbackCount = 0
       for (let slideNumber = 0; slideNumber < json.slides.length; slideNumber++) {
         const item = json.slides[slideNumber]
-        const importMetadata = json.importMetadata.slides[slideNumber]
+        const importMetadata = metadataAligned ? metadata.slides[slideNumber] : undefined
         if (importMetadata) assignPptxElementSources(item.elements, importMetadata.sourceElements)
         const { type, value } = item.fill
         let background: SlideBackground
@@ -918,6 +1106,7 @@ export default () => {
 
         const slide: Slide = {
           id: nanoid(10),
+          hidden: importMetadata?.hidden,
           elements: [],
           background,
           remark: item.note || '',
@@ -931,10 +1120,12 @@ export default () => {
 
           for (const el of sortedElements) {
             const firstAddedElementIndex = slide.elements.length
+            const customShapeLinePoints = el.type === 'shape' ? getCustomLinePoints(el) : null
+            const customLinePoints = el.type === 'shape' && customShapeLinePoints && !hasImportedText(el.content) ? customShapeLinePoints : null
             let backstopSize = 1
 
             if (el.type === 'shape') {
-              if (el.shapType === 'line' || /straightConnector/.test(el.shapType) || /bentConnector/.test(el.shapType) || /curvedConnector/.test(el.shapType)) {
+              if (el.shapType === 'line' || /straightConnector/.test(el.shapType) || /bentConnector/.test(el.shapType) || /curvedConnector/.test(el.shapType) || customLinePoints) {
                 backstopSize = 0
               }
             }
@@ -988,7 +1179,7 @@ export default () => {
                 }
               }
               if (el.link) textEl.link = { type: 'web', target: el.link }
-              if (el.textInset) textEl.inset = [el.textInset.t, el.textInset.r, el.textInset.b, el.textInset.l]
+              if (el.textInset) textEl.inset = importPptxTextInset(el.textInset, ratio)
               if (metrics.lineHeight) textEl.lineHeight = metrics.lineHeight
               if (metrics.margin) textEl.paragraphSpace = metrics.margin
               slide.elements.push(textEl)
@@ -1006,6 +1197,9 @@ export default () => {
                 rotate: el.rotate,
                 flipH: el.isFlipH,
                 flipV: el.isFlipV,
+              }
+              if (el.opacity !== undefined) {
+                element.filters = { opacity: `${+(el.opacity * 100).toFixed(3)}%` }
               }
               if (el.borderWidth) {
                 element.outline = {
@@ -1063,17 +1257,27 @@ export default () => {
               slide.elements.push(element)
             }
             else if (el.type === 'math') {
-              slide.elements.push({
-                type: 'image',
+              const position = {
                 id: nanoid(10),
-                src: el.picBase64,
                 width: el.width,
                 height: el.height,
                 left: el.left,
                 top: el.top,
-                fixedRatio: true,
                 rotate: 0,
-              })
+              }
+              const src = el.picBase64 || el.picBlob
+              if (src) slide.elements.push({ ...position, type: 'image', src, fixedRatio: true })
+              else {
+                mathFallbackCount++
+                slide.elements.push({
+                  ...position,
+                  type: 'text',
+                  content: pptxMathFallback(document, el.latex, el.text),
+                  defaultFontName: theme.value.fontName,
+                  defaultColor: theme.value.fontColor,
+                  inset: [0, 0, 0, 0],
+                })
+              }
             }
             else if (el.type === 'audio' && el.blob) {
               slide.elements.push({
@@ -1086,7 +1290,7 @@ export default () => {
                 top: el.top,
                 rotate: 0,
                 fixedRatio: false,
-                color: theme.value.themeColors[0],
+                color: themeColors[0],
                 loop: false,
                 autoplay: false,
               })
@@ -1105,8 +1309,8 @@ export default () => {
               })
             }
             else if (el.type === 'shape') {
-              if (el.shapType === 'line' || /straightConnector/.test(el.shapType) || /bentConnector/.test(el.shapType) || /curvedConnector/.test(el.shapType)) {
-                const lineElement = parseLineElement(el, ratio)
+              if (el.shapType === 'line' || /straightConnector/.test(el.shapType) || /bentConnector/.test(el.shapType) || /curvedConnector/.test(el.shapType) || customLinePoints) {
+                const lineElement = parseLineElement(el, ratio, customLinePoints)
                 slide.elements.push(lineElement)
               }
               else {
@@ -1156,7 +1360,7 @@ export default () => {
                   flipV: el.isFlipV,
                 }
                 if (el.link) element.link = { type: 'web', target: el.link }
-                if (el.textInset) element.text!.inset = [el.textInset.t, el.textInset.r, el.textInset.b, el.textInset.l]
+                if (el.textInset) element.text!.inset = importPptxTextInset(el.textInset, ratio)
                 if (metrics.lineHeight) element.text!.lineHeight = metrics.lineHeight
                 if (metrics.margin) element.text!.paragraphSpace = metrics.margin
 
@@ -1169,6 +1373,8 @@ export default () => {
                   }
                 }
     
+                const importedGeometry = !shape ? getImportedShapeGeometry(el, customShapeLinePoints) : null
+                if (!shape && !importedGeometry) continue
                 if (shape) {
                   element.path = shape.path
                   element.viewBox = shape.viewBox
@@ -1189,45 +1395,8 @@ export default () => {
                       if (arrowKeypoints) keypointValues = arrowKeypoints
                       else if (el.keypoints) {
                         let keypoint: number | undefined
-                        if (el.shapType === 'roundRect') {
-                          const val = el.keypoints.adj === undefined ? 0.334 : el.keypoints.adj
-                          keypoint = val * 0.5
-                        }
-                        if (el.shapType === 'snip1Rect') {
-                          const val = el.keypoints.adj === undefined ? 0.334 : el.keypoints.adj
-                          keypoint = val * 0.5
-                        }
-                        if (el.shapType === 'snip2SameRect') {
-                          const val = el.keypoints.adj1 === undefined ? 0.334 : el.keypoints.adj1
-                          keypoint = val * 0.5
-                        }
-                        if (el.shapType === 'snip2DiagRect') {
-                          const val = el.keypoints.adj2 === undefined ? 0.334 : el.keypoints.adj2
-                          keypoint = val * 0.5
-                        }
-                        if (el.shapType === 'snipRoundRect') {
-                          const val1 = el.keypoints.adj1 === undefined ? 0.334 : el.keypoints.adj1
-                          const val2 = el.keypoints.adj2 === undefined ? 0.334 : el.keypoints.adj2
-                          keypoint = ((val1 + val2) / 2) * 0.5
-                        }
-                        if (el.shapType === 'round1Rect') {
-                          const val = el.keypoints.adj === undefined ? 0.334 : el.keypoints.adj
-                          keypoint = val * 0.5
-                        }
-                        if (el.shapType === 'round2SameRect') {
-                          const val = el.keypoints.adj1 === undefined ? 0.334 : el.keypoints.adj1
-                          keypoint = val * 0.5
-                        }
-                        if (el.shapType === 'round2DiagRect') {
-                          const val = el.keypoints.adj1 === undefined ? 0.334 : el.keypoints.adj1
-                          keypoint = val * 0.5
-                        }
                         if (el.shapType === 'triangle') {
                           const val = el.keypoints.adj === undefined ? 1 : el.keypoints.adj
-                          keypoint = val * 0.5
-                        }
-                        if (el.shapType === 'trapezoid') {
-                          const val = el.keypoints.adj === undefined ? 0.5 : el.keypoints.adj
                           keypoint = val * 0.5
                         }
                         if (el.shapType === 'frame') {
@@ -1260,71 +1429,62 @@ export default () => {
                           return Math.min(range[1], Math.max(range[0], value))
                         })
                       }
+                      const cornerPresets = ['roundRect', 'round1Rect', 'round2SameRect', 'round2DiagRect', 'snip1Rect', 'snip2SameRect', 'snip2DiagRect', 'snipRoundRect']
+                      if (cornerPresets.includes(el.shapType) || el.shapType === 'trapezoid') {
+                        const adjustment = (name: string, fallback: number) => {
+                          const value = el.keypoints?.[name]
+                          return Number.isFinite(value) ? value! * 0.5 : fallback
+                        }
+                        let values: number[]
+                        if (el.shapType === 'trapezoid') {
+                          const sourceWidth = el.pathViewBox?.width || originWidth
+                          const sourceHeight = el.pathViewBox?.height || originHeight
+                          const normalized = adjustment('adj', 0.25)
+                          values = [Math.max(0, Math.min(0.5, normalized * Math.min(sourceWidth, sourceHeight) / sourceWidth))]
+                        }
+                        else if (['roundRect', 'round1Rect', 'snip1Rect'].includes(el.shapType)) values = [adjustment('adj', 0.16667)]
+                        else if (el.shapType === 'snip2DiagRect') values = [adjustment('adj2', 0.16667), adjustment('adj1', 0)]
+                        else if (el.shapType === 'snipRoundRect') values = [adjustment('adj1', 0.16667), adjustment('adj2', 0.16667)]
+                        else values = [adjustment('adj1', 0.16667), adjustment('adj2', 0)]
+
+                        keypointValues = values.map(value => Math.max(0, Math.min(value, 0.5)))
+                      }
                       element.path = pathFormula.formula(el.width, el.height, keypointValues)
                       element.keypoints = keypointValues
                     }
                     else element.path = pathFormula.formula(el.width, el.height)
-                  }
-                }
-                else if (el.path && el.path.indexOf('NaN') === -1) {
-                  element.path = el.path
-                  const fixedViewBoxPresetShapeTypes = [
-                    'blockArc',
-                    'pie',
-                    'pieWedge',
-                    'arc',
-                    'chord',
-                    'teardrop',
-                    'mathPlus',
-                    'mathMinus',
-                    'mathMultiply',
-                    'mathDivide',
-                    'mathEqual',
-                    'mathNotEqual',
-                  ]
-                  if (fixedViewBoxPresetShapeTypes.includes(el.shapType) && el.pathViewBox) {
-                    element.viewBox = [el.pathViewBox.width, el.pathViewBox.height]
-                  }
-                  else {
-                    const { maxX, maxY } = getSvgPathRange(el.path)
-                    if ((maxX / maxY) > (originWidth / originHeight)) {
-                      element.viewBox = [maxX, maxX * originHeight / originWidth]
-                    }
-                    else {
-                      element.viewBox = [maxY * originWidth / originHeight, maxY]
+
+                    const sourceBox = el.pathViewBox
+                    if (sourceBox && sourceBox.width > 0 && sourceBox.height > 0 &&
+                      Number.isFinite(sourceBox.width) && Number.isFinite(sourceBox.height) &&
+                      Math.abs(sourceBox.width / sourceBox.height - originWidth / originHeight) > 0.000001) {
+
+                      element.path = pathFormula.formula(sourceBox.width, sourceBox.height, element.keypoints)
+                      element.viewBox = [sourceBox.width, sourceBox.height]
+                      delete element.pathFormula
+                      delete element.keypoints
                     }
                   }
                 }
-                if (el.shapType === 'custom') {
-                  if (el.path!.indexOf('NaN') !== -1) {
-                    if (element.width === 0) element.width = 0.1
-                    if (element.height === 0) element.height = 0.1
-                    element.path = el.path!.replace(/NaN/g, '0')
-                  }
-                  else {
-                    element.path = el.path!
-                  }
-                  const { maxX, maxY } = getSvgPathRange(element.path)
-                  if ((maxX / maxY) > (originWidth / originHeight)) {
-                    element.viewBox = [maxX, maxX * originHeight / originWidth]
-                  }
-                  else {
-                    element.viewBox = [maxY * originWidth / originHeight, maxY]
-                  }
+                else if (importedGeometry) {
+                  element.path = importedGeometry.path
+                  element.viewBox = importedGeometry.viewBox
                 }
-    
+
                 if (element.path && element.viewBox[0] && element.viewBox[1]) slide.elements.push(element)
               }
             }
             else if (el.type === 'table') {
               const row = el.data.length
-              const col = el.data[0].length
+              const col = el.data[0]?.length
+              if (!col || el.data.some(cells => cells.length !== col)) continue
   
               const style: TableCellStyle = {
                 fontname: theme.value.fontName,
                 color: theme.value.fontColor,
               }
               const data: TableCell[][] = []
+              const cellsWithText: Table['data'][number] = []
               for (let i = 0; i < row; i++) {
                 const rowCells: TableCell[] = []
                 for (let j = 0; j < col; j++) {
@@ -1332,11 +1492,14 @@ export default () => {
 
                   let textDiv: HTMLDivElement | null = document.createElement('div')
                   textDiv.innerHTML = cellData.text
+                  if (!cellData.hMerge && !cellData.vMerge && textDiv.textContent?.trim()) cellsWithText.push(cellData)
                   const p = textDiv.querySelector('p')
                   const align = p?.style.textAlign || 'left'
+                  const lineHeight = getImportedCellLineHeight(textDiv)
+                  scalePptxTableFonts(textDiv, ratio)
 
                   const span = textDiv.querySelector('span')
-                  const fontsize = span?.style.fontSize ? (parseInt(span?.style.fontSize) * ratio).toFixed(1) + 'px' : ''
+                  const fontsize = span?.style.fontSize || ''
                   const fontname = span?.style.fontFamily || ''
                   const color = span?.style.color || cellData.fontColor
                   const fontWeight = span?.style.fontWeight || ''
@@ -1357,6 +1520,7 @@ export default () => {
                       align: ['left', 'right', 'center'].includes(align) ? (align as 'left' | 'right' | 'center') : 'left',
                       fontsize,
                       fontname,
+                      lineHeight,
                       color,
                       bold,
                       em,
@@ -1370,18 +1534,23 @@ export default () => {
                 data.push(rowCells)
               }
   
-              const allWidth = el.colWidths.reduce((a, b) => a + b, 0)
-              const colWidths: number[] = el.colWidths.map(item => item / allWidth)
-              const { cellMinHeight, rowHeights } = presentationTableHeightsFromPptx(el.rowHeights, row, ratio)
+              const widths = el.colWidths || []
+              const allWidth = widths.reduce((a, b) => a + b, 0)
+              const colWidths = widths.length === col && widths.every(value => Number.isFinite(value) && value > 0)
+                ? widths.map(item => item / allWidth)
+                : Array.from({ length: col }, () => 1 / col)
+              const { cellMinHeight, rowHeights } = presentationTableHeightsFromPptx(el.rowHeights || [], row, ratio)
 
-              const isVisibleBorder = (b?: { borderColor?: string; borderWidth?: number }) => {
+              // 优先取有文字的可见格，避免空白占位格稀释内距；全空表则使用所有可见格。
+              const paddingCells = cellsWithText.length ? cellsWithText : el.data.flat().filter(cell => !cell.hMerge && !cell.vMerge)
+              const isVisibleBorder = (b?: Border): b is Border => {
                 if (!b || !b.borderWidth) return false
                 const c = b.borderColor || ''
                 if (/^#[0-9a-fA-F]{8}$/.test(c) && c.slice(-2).toLowerCase() === '00') return false
                 return true
               }
-              const borderCounter = new Map<string, { border: any; count: number }>()
-              const collectBorders = (borders?: Record<string, any>) => {
+              const borderCounter = new Map<string, { border: Border; count: number }>()
+              const collectBorders = (borders?: Table['borders']) => {
                 if (!borders) return
                 for (const side of ['top', 'bottom', 'left', 'right'] as const) {
                   const b = borders[side]
@@ -1412,8 +1581,9 @@ export default () => {
                 rotate: 0,
                 data,
                 rowHeights,
+                cellPadding: getImportedTablePadding(paddingCells, ratio),
                 outline: {
-                  width: +(borderWidth * ratio || 2).toFixed(2),
+                  width: +(borderWidth * ratio).toFixed(2),
                   style: borderStyle,
                   color: borderColor,
                 },
@@ -1473,7 +1643,7 @@ export default () => {
                 left: el.left,
                 top: el.top,
                 rotate: 0,
-                themeColors: chart.colors.length ? chart.colors : theme.value.themeColors,
+                themeColors: chart.colors.length ? chart.colors : themeColors,
                 textColor: theme.value.fontColor,
                 data: {
                   labels,
@@ -1517,8 +1687,8 @@ export default () => {
                   left,
                   top,
                 }
-                if (el.isFlipH && 'isFlipH' in element) element.isFlipH = true
-                if (el.isFlipV && 'isFlipV' in element) element.isFlipV = true
+                if (el.isFlipH && 'isFlipH' in element) element.isFlipH = !element.isFlipH
+                if (el.isFlipV && 'isFlipV' in element) element.isFlipV = !element.isFlipV
                 if ('rotate' in element && el.rotate) element.rotate = rotate
 
                 return element
@@ -1568,6 +1738,12 @@ export default () => {
           }
         }
         parseElements([...item.elements, ...item.layoutElements])
+        if (fit) {
+          for (const element of slide.elements) {
+            element.left += fit.left
+            element.top += fit.top
+          }
+        }
 
         if (importMetadata?.animationTimeline) {
           const resolveElementId = (sourceShapeId: string) => {
@@ -1595,14 +1771,10 @@ export default () => {
         slides.push(slide)
       }
 
-      if (cover) {
+      if (replacing) {
         slidesStore.updateSlideIndex(0)
-        slidesStore.setSlides(slides)
-        if (aspectRatio !== viewportRatio.value) slidesStore.setViewportRatio(aspectRatio)
-        addHistorySnapshot()
-      }
-      else if (isEmptySlide.value) {
-        slidesStore.setSlides(slides)
+        slidesStore.setSlides(slides, { themeColors })
+        if (!fixedViewport) slidesStore.setViewportSize(width * ratio)
         if (aspectRatio !== viewportRatio.value) slidesStore.setViewportRatio(aspectRatio)
         addHistorySnapshot()
       }
@@ -1611,7 +1783,7 @@ export default () => {
       const morphSlideCount = slides.filter(slide => slide.transition?.type === 'morph').length
       const animationCount = slides.reduce((count, slide) => count + (slide.animationTimeline?.animations.length || 0), 0)
       const unresolvedAnimationCount = slides.reduce((count, slide) => {
-        return count + (slide.animationTimeline?.animations.filter(animation => !animation.target.elementId).length || 0)
+        return count + (slide.animationTimeline?.animations.filter(animation => !animation.target.elementId && !animation.target.groupId).length || 0)
       }, 0)
       const approximateAnimationCount = slides.reduce((count, slide) => {
         return count + (slide.animationTimeline?.animations.filter(animation => animation.effect.compatibility !== 'mapped').length || 0)
@@ -1623,6 +1795,15 @@ export default () => {
       if (morphSlideCount || animationCount) {
         message.success(`已导入 ${morphSlideCount} 页平滑效果、${animationCount} 个元素动画`)
       }
+      if (metadata.incomplete || !metadataAligned) {
+        message.warning('部分页面信息无法读取，请检查隐藏页、转场和动画')
+      }
+      if (fit && (fit.left > 0.01 || fit.top > 0.01)) {
+        message.warning('页面比例不同，已将导入元素等比缩放并居中，请核对背景和文字排版')
+      }
+      if (mathFallbackCount) {
+        message.warning(`${mathFallbackCount} 个公式缺少预览图，已保留可用文字，请核对排版`)
+      }
       if (unresolvedAnimationCount) {
         message.warning(`${unresolvedAnimationCount} 个动画未能匹配元素，已保留原始动画信息`)
       }
@@ -1632,10 +1813,16 @@ export default () => {
       if (textMorphCount) {
         message.warning(`${textMorphCount} 页文字级平滑暂按对象级平滑播放`)
       }
-
+    }
+    catch (error) {
+      const uploadMessage = mediaUploadErrorMessage(error)
+      message.error(uploadMessage === '媒体上传失败，请稍后重试'
+        ? '无法正确读取或解析该 PPTX 文件'
+        : `PPTX媒体上传失败：${uploadMessage}`)
+    }
+    finally {
       exporting.value = false
     }
-    reader.readAsArrayBuffer(file)
   }
 
   return {

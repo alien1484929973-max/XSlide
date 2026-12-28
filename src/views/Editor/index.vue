@@ -62,16 +62,16 @@ import Toolbar from './Toolbar/index.vue'
 import Remark from './Remark/index.vue'
 import ChartDataEditorDialog from './ChartDataEditorDialog.vue'
 import LatexEditorDialog from './LatexEditorDialog.vue'
-import ExportDialog from './ExportDialog/index.vue'
-import SelectPanel from './SelectPanel.vue'
-import SearchPanel from './SearchPanel.vue'
-import NotesPanel from './NotesPanel.vue'
-import SymbolPanel from './SymbolPanel.vue'
-import MarkupPanel from './MarkupPanel.vue'
-import ImageLibPanel from './ImageLibPanel.vue'
-import AIPPTDialog from './AIPPTDialog.vue'
 import Modal from '@/components/Modal.vue'
 
+const ExportDialog = defineAsyncComponent(() => import('./ExportDialog/index.vue'))
+const SelectPanel = defineAsyncComponent(() => import('./SelectPanel.vue'))
+const SearchPanel = defineAsyncComponent(() => import('./SearchPanel.vue'))
+const NotesPanel = defineAsyncComponent(() => import('./NotesPanel.vue'))
+const SymbolPanel = defineAsyncComponent(() => import('./SymbolPanel.vue'))
+const MarkupPanel = defineAsyncComponent(() => import('./MarkupPanel.vue'))
+const ImageLibPanel = defineAsyncComponent(() => import('./ImageLibPanel.vue'))
+const AIPPTDialog = defineAsyncComponent(() => import('./AIPPTDialog.vue'))
 const AIWorkspacePanel = defineAsyncComponent(() => import('./AIWorkspacePanel.vue'))
 
 const mainStore = useMainStore()

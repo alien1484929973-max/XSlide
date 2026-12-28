@@ -1,6 +1,7 @@
 import { storeToRefs } from 'pinia'
 import { useMainStore, useSlidesStore } from '@/store'
 import { copyText, readClipboard } from '@/utils/clipboard'
+import { getCopiedGroupAnimations } from '@/utils/animation'
 import { encrypt } from '@/utils/crypto'
 import message from '@/utils/message'
 import usePasteTextClipboardData from '@/hooks/usePasteTextClipboardData'
@@ -8,10 +9,9 @@ import useDeleteElement from './useDeleteElement'
 
 export default () => {
   const mainStore = useMainStore()
-  const slidesStore = useSlidesStore()
-  const { activeElementIdList, activeElementList } = storeToRefs(mainStore)
-  const { currentSlide } = storeToRefs(slidesStore)
+  const { activeElementIdList, activeElementList, activeGroupElementId } = storeToRefs(mainStore)
 
+  const { currentSlide } = storeToRefs(useSlidesStore())
   const { pasteTextClipboardData } = usePasteTextClipboardData()
   const { deleteElement } = useDeleteElement()
 
@@ -19,10 +19,15 @@ export default () => {
   const copyElement = async () => {
     if (!activeElementIdList.value.length) return false
 
+    const member = activeElementList.value.find(el => el.id === activeGroupElementId.value)
+    const elements = member ? [{ ...member }] : activeElementList.value
+    if (member) delete elements[0].groupId
+    const groupAnimations = getCopiedGroupAnimations(currentSlide.value, elements)
     const text = encrypt(JSON.stringify({
       type: 'elements',
-      data: activeElementList.value,
+      data: elements,
       sourceSlideId: currentSlide.value.id,
+      ...(groupAnimations.length > 0 && { groupAnimations }),
     }))
 
     await copyText(text)

@@ -173,3 +173,49 @@ test('framework-independent compiler also handles editor trigger adapters', () =
     { ids: ['after'], autoAdvance: false },
   ])
 })
+
+test('parallel effects retain last occurrence order, including targets without keys', () => {
+  const items = ['a', '', 'b', 'a', '', 'c', 'b']
+  const [step] = compileAnimationSteps(items, () => 'withPrevious', key => key || undefined)
+  assert.deepEqual(step.animations, ['', 'a', '', 'c', 'b'])
+  assert.equal(items.length, 7)
+})
+
+test('navigation skips hidden pages but permits explicit jumps and bounded restores', () => {
+  const player = new PresentationPlayerController()
+  player.load([{ id: 'cover', hidden: true }, { id: 'one', animationTimeline: timeline },
+    { id: 'notes', hidden: true }, { id: 'two' }, { id: 'extra', hidden: true }])
+  assert.equal(player.slideIndex, 1)
+  assert.deepEqual(player.previous(), { type: 'start' })
+  player.seek(1.7, 99)
+  assert.equal(player.stepIndex, 2)
+  assert.deepEqual(player.next(), { type: 'slide', slideIndex: 3 })
+  assert.deepEqual(player.next(), { type: 'end' })
+  assert.deepEqual(player.previous(), { type: 'slide', slideIndex: 1 })
+  assert.equal(player.stepIndex, 2)
+  player.goTo(2)
+  assert.equal(player.currentSlide.id, 'notes')
+  player.seek(NaN, NaN)
+  assert.equal(player.slideIndex, 0)
+  assert.equal(player.stepIndex, 0)
+  player.load([])
+  assert.equal(player.next().type, 'end')
+  assert.equal(player.previous().type, 'start')
+})
+
+test('compiled steps are reused only for the loaded timeline snapshot', () => {
+  const player = new PresentationPlayerController()
+  const source = structuredClone(timeline)
+  player.load([{ id: 'one', animationTimeline: source }])
+  const previous = player.currentSteps
+  player.next()
+  assert.equal(player.currentSteps, previous)
+  source.animations = [animation('x', 'click')]
+  assert.equal(player.currentSteps.length, 1)
+  source.animations.push(animation('y', 'click'))
+  assert.equal(player.currentSteps.length, 2)
+  source.animations[1].timing.trigger = 'withPrevious'
+  player.load([{ id: 'one', animationTimeline: source }])
+  assert.equal(player.currentSteps.length, 1)
+  assert.equal(player.currentSteps[0].animations.length, 2)
+})

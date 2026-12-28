@@ -29,7 +29,7 @@
     >
       <div class="tools" @mousedown.stop>
         <div class="tool-content">
-          <Popover placement="top" trigger="manual" :value="sizePopoverType === 'pen'" @hide="sizePopoverType = ''">
+          <Popover placement="top" trigger="manual" :value="sizePopoverType === 'pen'" @hide="closeSizePopover('pen')">
             <template #content>
               <div class="setting">
                 <div class="label">墨迹粗细：</div>
@@ -40,7 +40,7 @@
               <i-icon-park-outline:write class="icon" />
             </div>
           </Popover>
-          <Popover placement="top" trigger="manual" :value="sizePopoverType === 'shape'" @hide="sizePopoverType = ''">
+          <Popover placement="top" trigger="manual" :value="sizePopoverType === 'shape'" @hide="closeSizePopover('shape')">
             <template #content>
               <div class="setting shape">
                 <div class="shapes">
@@ -57,7 +57,7 @@
               <i-icon-park-outline:graphic-design class="icon" />
             </div>
           </Popover>
-          <Popover placement="top" trigger="manual" :value="sizePopoverType === 'mark'" @hide="sizePopoverType = ''">
+          <Popover placement="top" trigger="manual" :value="sizePopoverType === 'mark'" @hide="closeSizePopover('mark')">
             <template #content>
               <div class="setting">
                 <div class="label">墨迹粗细：</div>
@@ -68,7 +68,7 @@
               <i-icon-park-outline:high-light class="icon" />
             </div>
           </Popover>
-          <Popover placement="top" trigger="manual" :value="sizePopoverType === 'eraser'" @hide="sizePopoverType = ''">
+          <Popover placement="top" trigger="manual" :value="sizePopoverType === 'eraser'" @hide="closeSizePopover('eraser')">
             <template #content>
               <div class="setting">
                 <div class="label">橡皮大小：</div>
@@ -105,6 +105,7 @@
 </template>
 
 <script lang="ts" setup>
+import { audienceChannel } from '@/configs/presentationPlayer'
 import { onUnmounted, ref, watch, useTemplateRef } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useSlidesStore } from '@/store'
@@ -116,7 +117,6 @@ import Slider from '@/components/Slider.vue'
 import Popover from '@/components/Popover.vue'
 import Divider from '@/components//Divider.vue'
 
-const AUDIENCE_SYNC_CHANNEL = 'pptist-audience-sync'
 
 const writingBoardColors = ['#000000', '#ffffff', '#1e497b', '#4e81bb', '#e2534d', '#9aba60', '#8165a0', '#47acc5', '#f9974c', '#ffff3a']
 
@@ -155,6 +155,10 @@ const changeModel = (model: WritingBoardModel) => {
   sizePopoverType.value = sizePopoverType.value === model ? '' : model
 }
 
+const closeSizePopover = (model: WritingBoardModel) => {
+  if (sizePopoverType.value === model) sizePopoverType.value = ''
+}
+
 // 清除画布上的墨迹
 const clearCanvas = () => {
   writingBoardRef.value!.clearCanvas()
@@ -168,7 +172,7 @@ const changeColor = (color: string) => {
 }
 
 // 观众视图同步频道
-const syncChannel = new BroadcastChannel(AUDIENCE_SYNC_CHANNEL)
+const syncChannel = new BroadcastChannel(audienceChannel())
 
 const broadcastWritingBoard = (dataURL: string) => {
   syncChannel.postMessage({ type: 'WRITING_BOARD_UPDATE', dataURL, blackboard: blackboard.value })

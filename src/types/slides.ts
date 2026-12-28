@@ -488,7 +488,7 @@ export interface PPTLineElement extends Omit<PPTBaseElement, 'height' | 'rotate'
 }
 
 
-export type ChartType = 'bar' | 'column' | 'line' | 'pie' | 'ring' | 'area' | 'radar' | 'scatter'
+export type ChartType = 'bar' | 'column' | 'line' | 'pie' | 'ring' | 'area' | 'radar' | 'scatter' | 'funnel'
 
 export interface ChartOptions {
   lineSmooth?: boolean
@@ -508,7 +508,7 @@ export interface ChartData {
  * 
  * fill?: 填充色
  * 
- * chartType: 图表基础类型（bar/line/pie），所有图表类型都是由这三种基本类型衍生而来
+ * chartType: 图表类型
  * 
  * data: 图表数据
  * 
@@ -555,6 +555,8 @@ export interface PPTChartElement extends PPTBaseElement {
  * fontname?: 字体
  * 
  * align?: 对齐方式
+ *
+ * lineHeight?: 单元格文字行间距（倍），默认1.5
  */
 export interface TableCellStyle {
   bold?: boolean
@@ -565,6 +567,7 @@ export interface TableCellStyle {
   backcolor?: string
   fontsize?: string
   fontname?: string
+  lineHeight?: number
   align?: TextAlign
   vAlign?: TextAlignVertical
 }
@@ -581,6 +584,10 @@ export interface TableCellStyle {
  * 
  * text: 文字内容
  * 
+ * formula?: 单元格计算公式，设置后显示计算结果
+ *
+ * formulaDecimalPlaces?: 公式结果显示的小数位数（0～5），未设置时自动显示
+ *
  * style?: 单元格样式
  */
 export interface TableCell {
@@ -588,6 +595,8 @@ export interface TableCell {
   colspan: number
   rowspan: number
   text: string
+  formula?: string
+  formulaDecimalPlaces?: number
   style?: TableCellStyle
 }
 
@@ -626,6 +635,8 @@ export interface TableTheme {
  * cellMinHeight: 单元格最小高度
  *
  * rowHeights?: 各行最小高度；缺省时每行使用 cellMinHeight
+ *
+ * cellPadding?: 全表统一的单元格内边距（上、右、下、左，单位 px），默认 [5, 5, 5, 5]
  * 
  * data: 表格数据
  */
@@ -635,6 +646,7 @@ export interface PPTTableElement extends PPTBaseElement {
   theme?: TableTheme
   colWidths: number[]
   cellMinHeight: number
+  cellPadding?: TextInset
   rowHeights?: number[]
   data: TableCell[][]
 }
@@ -741,14 +753,15 @@ export type PPTElement = PPTTextElement | PPTImageElement | PPTShapeElement | PP
 
 export type AnimationType = 'in' | 'out' | 'attention' | 'motion'
 export type AnimationTrigger = 'click' | 'meantime' | 'auto'
+export type AnimationTarget = { elId: string; groupId?: never } | { groupId: string; elId?: never }
 
 /**
  * 元素动画
  * 
  * id: 动画id
  * 
- * elId: 元素ID
- * 
+ * elId: 元素 ID，组合及组件内部等细分目标由 target 指定
+ *
  * effect: 动画效果
  * 
  * type: 动画类型（入场、退场、强调、运动路径）
@@ -849,6 +862,8 @@ export type SlideType = 'cover' | 'contents' | 'transition' | 'content' | 'end'
  * turningMode?: 翻页方式
  * 
  * slideType?: 页面类型
+ *
+ * hidden?: 隐藏幻灯片（放映时跳过）
  */
 export interface Slide {
   id: string
@@ -862,6 +877,7 @@ export interface Slide {
   turningMode?: TurningMode
   sectionTag?: SectionTag
   type?: SlideType
+  hidden?: boolean
 }
 
 /**

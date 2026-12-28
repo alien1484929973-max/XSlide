@@ -44,6 +44,7 @@
         />
         <ProsemirrorEditor
           class="text"
+          paragraphFontsize
           :elementId="elementInfo.id"
           :defaultColor="elementInfo.defaultColor"
           :defaultFontName="elementInfo.defaultFontName"
@@ -65,6 +66,7 @@ import { useMainStore, useSlidesStore } from '@/store'
 import type { PPTTextElement } from '@/types/slides'
 import type { ContextmenuItem } from '@/components/Contextmenu/types'
 import useElementShadow from '@/views/components/element/hooks/useElementShadow'
+import useDeleteElement from '@/hooks/useDeleteElement'
 import useHistorySnapshot from '@/hooks/useHistorySnapshot'
 
 import ElementOutline from '@/views/components/element/ElementOutline.vue'
@@ -235,7 +237,9 @@ const updateContent = (content: string, ignore = false) => {
 
 const checkEmptyText = debounce(function() {
   const pureText = props.elementInfo.content.replace(/<[^>]+>/g, '')
-  if (!pureText) slidesStore.deleteElement(props.elementInfo.id)
+  if (!pureText) {
+    useDeleteElement().deleteAnimatedMember(props.elementInfo.id)
+  }
 }, 300, { trailing: true })
 
 const isHandleElement = computed(() => handleElementId.value === props.elementInfo.id)

@@ -55,17 +55,19 @@
             :rowspan="cell.rowspan"
             :colspan="cell.colspan"
             :data-cell-index="`${rowIndex}_${colIndex}`"
+            :data-formula="cell.formula !== undefined ? '' : undefined"
+            :tabindex="cell.formula !== undefined ? 0 : undefined"
             v-show="!hideCells.includes(`${rowIndex}_${colIndex}`)"
             @mousedown="$event => handleCellMousedown($event, rowIndex, colIndex)"
             @mouseenter="handleCellMouseenter(rowIndex, colIndex)"
             v-contextmenu="(el: HTMLElement) => contextmenus(el)"
           >
             <TableCellEditor
-              v-if="activedCell === `${rowIndex}_${colIndex}`"
+              v-if="activedCell === `${rowIndex}_${colIndex}` && cell.formula === undefined"
               ref="cellEditorRef"
               class="cell-text" 
               :class="{ 'active': activedCell === `${rowIndex}_${colIndex}` }"
-              :style="getTextStyle(getRowHeight(rowIndex), cell.style)"
+              :style="getTextStyle(getRowHeight(rowIndex), cell.style, cellPadding)"
               :value="cell.text"
               :cellStyle="cell.style"
               :cachedState="cellEditorStates.get(cell.id)?.state"
@@ -74,8 +76,8 @@
               @insertExcelData="value => insertExcelData(value, rowIndex, colIndex)"
               @changeTextAttrs="attrs => syncTextAttrs(attrs)"
             />
-            <div v-else class="cell-text cell-text-static" :style="getTextStyle(getRowHeight(rowIndex), cell.style)">
-              <div class="cell-text-content" v-html="cell.text" />
+            <div v-else class="cell-text cell-text-static" :style="getTextStyle(getRowHeight(rowIndex), cell.style, cellPadding)">
+              <div class="cell-text-content" v-html="displayData[rowIndex][colIndex].text" />
             </div>
           </td>
         </tr>
@@ -92,15 +94,14 @@ import { EditorState } from 'prosemirror-state'
 import { closeHistory } from 'prosemirror-history'
 import { nanoid } from 'nanoid'
 import { useMainStore, useSlidesStore } from '@/store'
-import type { PPTElementOutline, TableCell, TableTheme } from '@/types/slides'
+import type { PPTElementOutline, TableCell, TableTheme, TextInset } from '@/types/slides'
 import type { ContextmenuItem } from '@/components/Contextmenu/types'
 import { KEYS } from '@/configs/hotkey'
 import emitter, { EmitterEvents, type TableCommand, type TableTextCommand } from '@/utils/emitter'
 import message from '@/utils/message'
-import { defaultTableTextAttrs, getTableTextAttrs, parseTableText, serializeTableText, replaceTableText, plainTextToTableHTML, updateTableCellTextAttrs, type TableTextAttrs } from '@/utils/prosemirror/table'
-import { getCellStyle, getTextStyle, getTableRowHeight } from './utils'
-import useHideCells from './useHideCells'
-import useSubThemeColor from './useSubThemeColor'
+import { defaultTableTextAttrs, getTableTextAttrs, parseTableText, serializeTableText, replaceTableText, plainTextToTableHTML, type TableTextAttrs } from '@/utils/prosemirror/table'
+import { changeTableStructure, getHiddenTableCells, getTableDisplayData, updateTableCellTextAttrs } from '@/utils/table'
+import useTableStyle, { getCellStyle, getTextStyle, getTableRowHeight } from './useTableStyle'
 
 import TableCellEditor from './TableCellEditor.vue'
 
@@ -109,6 +110,7 @@ const props = withDefaults(defineProps<{
   data: TableCell[][]
   width: number
   cellMinHeight: number
+  cellPadding?: TextInset
   rowHeights?: number[]
   colWidths: number[]
   outline: PPTElementOutline
@@ -119,7 +121,7 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
-  (event: 'change', payload: TableCell[][], options?: { ignore?: boolean, rowHeights?: number[], colWidths?: number[] }): void
+  (event: 'change', payload: TableCell[][], options?: { ignore?: boolean, immediate?: boolean, rowHeights?: number[], colWidths?: number[] }): void
   (event: 'changeRowHeights', payload: number[]): void
   (event: 'changeColWidths', payload: number[]): void
   (event: 'changeSelectedCells', payload: string[]): void
@@ -155,7 +157,7 @@ watch(() => props.data, data => {
   const cellsById = new Map(data.flat().map(cell => [cell.id, cell]))
   for (const [id, cached] of cellEditorStates) {
     const cell = cellsById.get(id)
-    if (!cell) {
+    if (!cell || cell.formula !== undefined) {
       cellEditorStates.delete(id)
       continue
     }
@@ -184,10 +186,11 @@ const tableCells = computed<TableCell[][]>({
     emit('change', newData)
   },
 })
+const displayData = computed(() => getTableDisplayData(tableCells.value))
 
 // 主题辅助色
 const theme = computed(() => props.theme)
-const { subThemeColor } = useSubThemeColor(theme)
+const { subThemeColor } = useTableStyle(theme)
 
 // 计算表格每一列的列宽和总宽度
 const colSizeList = ref<number[]>([])
@@ -245,8 +248,7 @@ const dragLinePosition = computed(() => {
 })
 
 // 无效的单元格位置（被合并的单元格位置）集合
-const cells = computed(() => props.data)
-const { hideCells } = useHideCells(cells)
+const hideCells = computed(() => [...getHiddenTableCells(props.data)])
 
 // 当前选中的单元格集合
 const selectedCells = computed(() => {
@@ -299,7 +301,10 @@ watch([selectedCells, handleElementId, () => props.data], () => {
   // 未进入单格编辑时，使用首个选中单元格的文字样式；未选格时使用左上角。
   const [row, col] = (selectedCells.value[0] || '0_0').split('_').map(Number)
   const cell = tableCells.value[row]?.[col]
-  if (cell) syncTextAttrs(getTableTextAttrs(EditorState.create({ doc: parseTableText(cell.text) }), cell.style))
+  if (cell) {
+    const text = cell.formula === undefined ? cell.text : ''
+    syncTextAttrs(getTableTextAttrs(EditorState.create({ doc: parseTableText(text) }), cell.style))
+  }
 }, { immediate: true, flush: 'post' })
 
 const updateTextAttrs = ({ targetId, attrs }: TableTextCommand) => {
@@ -345,6 +350,7 @@ const handleCellMousedown = (e: MouseEvent, rowIndex: number, colIndex: number) 
       // 静态节点被替换后，按本次点击坐标恢复光标，而不是只恢复旧选区。
       e.preventDefault()
       focusActiveCell({ left: e.clientX, top: e.clientY })
+      if (tableCells.value[rowIndex][colIndex].formula !== undefined) (e.currentTarget as HTMLElement).focus()
     }
   }
 }
@@ -386,104 +392,33 @@ const selectAll = () => {
   endCell.value = [maxRow, maxCol]
 }
 
-// 删除一行
-const deleteRow = (rowIndex: number) => {
-  const _tableCells: TableCell[][] = JSON.parse(JSON.stringify(tableCells.value))
-
-  const targetCells = tableCells.value[rowIndex]
-  const hideCellsPos = []
-  for (let i = 0; i < targetCells.length; i++) {
-    if (isHideCell(rowIndex, i)) hideCellsPos.push(i)
+// 行列、合并范围、公式引用和尺寸在同一次编辑中提交。
+const editStructure = (axis: 'row' | 'col', index: number, remove = false) => {
+  const data = changeTableStructure(tableCells.value, { axis, index, remove })
+  if (data === tableCells.value) return
+  const options: { rowHeights?: number[], colWidths?: number[] } = {}
+  if (axis === 'col' || props.rowHeights) {
+    const sizes = [...(axis === 'row' ? rowSizeList.value : colSizeList.value)]
+    if (remove) sizes.splice(index, 1)
+    else sizes.splice(index, 0, axis === 'row' ? props.cellMinHeight : 100)
+    if (axis === 'row') options.rowHeights = sizes
+    else options.colWidths = sizes
   }
-  
-  for (const pos of hideCellsPos) {
-    for (let i = rowIndex; i >= 0; i--) {
-      if (!isHideCell(i, pos)) {
-        _tableCells[i][pos].rowspan = _tableCells[i][pos].rowspan - 1
-        break
-      }
-    }
-  }
-
-  _tableCells.splice(rowIndex, 1)
-  if (!props.rowHeights) {
-    tableCells.value = _tableCells
-    return
-  }
-
-  const _rowHeights = [...rowSizeList.value]
-  _rowHeights.splice(rowIndex, 1)
-  rowSizeList.value = _rowHeights
-  emit('change', _tableCells, { rowHeights: _rowHeights })
+  if (remove) removeSelectedCells()
+  emit('change', data, options)
 }
 
-// 删除一列
-const deleteCol = (colIndex: number) => {
-  const _tableCells: TableCell[][] = JSON.parse(JSON.stringify(tableCells.value))
+const deleteRow = (index: number) => editStructure('row', index, true)
+const deleteCol = (index: number) => editStructure('col', index, true)
+const insertRow = (index: number) => editStructure('row', index)
+const insertCol = (index: number) => editStructure('col', index)
 
-  const hideCellsPos = []
-  for (let i = 0; i < tableCells.value.length; i++) {
-    if (isHideCell(i, colIndex)) hideCellsPos.push(i)
-  }
-
-  for (const pos of hideCellsPos) {
-    for (let i = colIndex; i >= 0; i--) {
-      if (!isHideCell(pos, i)) {
-        _tableCells[pos][i].colspan = _tableCells[pos][i].colspan - 1
-        break
-      }
-    }
-  }
-
-  const data = _tableCells.map(item => {
-    item.splice(colIndex, 1)
-    return item
-  })
-  colSizeList.value.splice(colIndex, 1)
-  emit('change', data, { colWidths: colSizeList.value })
-}
-
-// 插入一行
-const insertRow = (rowIndex: number) => {
-  const _tableCells: TableCell[][] = JSON.parse(JSON.stringify(tableCells.value))
-
-  const rowCells: TableCell[] = []
-  for (let i = 0; i < _tableCells[0].length; i++) {
-    rowCells.push({
-      colspan: 1,
-      rowspan: 1,
-      text: '',
-      id: nanoid(10),
-    })
-  }
-
-  _tableCells.splice(rowIndex, 0, rowCells)
-  if (!props.rowHeights) {
-    tableCells.value = _tableCells
-    return
-  }
-
-  const _rowHeights = [...rowSizeList.value]
-  _rowHeights.splice(rowIndex, 0, props.cellMinHeight)
-  rowSizeList.value = _rowHeights
-  emit('change', _tableCells, { rowHeights: _rowHeights })
-}
-
-// 插入一列
-const insertCol = (colIndex: number) => {
-  const data = tableCells.value.map(item => {
-    const cell = {
-      colspan: 1,
-      rowspan: 1,
-      text: '',
-      id: nanoid(10),
-    }
-    const row = [...item]
-    row.splice(colIndex, 0, cell)
-    return row
-  })
-  colSizeList.value.splice(colIndex, 0, 100)
-  emit('change', data, { colWidths: colSizeList.value })
+// 在合并单元格的右侧或下方插入时，跨过整个选中区域。
+const insertAfterCell = (axis: 'row' | 'col', row: number, col: number) => {
+  const cell = tableCells.value[row]?.[col]
+  if (!cell) return
+  if (axis === 'row') insertRow(row + cell.rowspan)
+  else insertCol(col + cell.colspan)
 }
 
 // 填充指定的行/列数
@@ -627,6 +562,8 @@ const clearSelectedCellText = () => {
     for (let j = 0; j < _tableCells[i].length; j++) {
       if (selectedCells.value.includes(`${i}_${j}`)) {
         _tableCells[i][j].text = ''
+        delete _tableCells[i][j].formula
+        delete _tableCells[i][j].formulaDecimalPlaces
       }
     }
   }
@@ -636,7 +573,9 @@ const clearSelectedCellText = () => {
 const focusActiveCell = (coords?: { left: number; top: number }) => {
   const targetCell = activedCell.value
   nextTick(() => {
-    if (activedCell.value === targetCell) cellEditorRef.value?.[0]?.focus(coords)
+    if (activedCell.value !== targetCell) return
+    if (cellEditorRef.value?.[0]) cellEditorRef.value[0].focus(coords)
+    else tableRef.value?.querySelector<HTMLElement>(`[data-cell-index="${targetCell}"]`)?.focus()
   })
 }
 
@@ -659,8 +598,9 @@ const tabActiveCell = () => {
 
   const nextCell = getNextCell(nextRow, nextCol)
   if (!nextCell) {
-    insertRow(nextRow + 1)
-    startCell.value = [nextRow + 1, 0]
+    const rowCount = tableCells.value.length
+    insertRow(rowCount)
+    startCell.value = [rowCount, 0]
   }
   else startCell.value = nextCell
 
@@ -735,8 +675,10 @@ const keydownListener = (e: KeyboardEvent) => {
   }
 
   const key = e.key.toUpperCase()
+  const [row, col] = selectedCells.value[0].split('_').map(Number)
+  const formulaCell = selectedCells.value.length === 1 && tableCells.value[row]?.[col]?.formula !== undefined
   if ((e.ctrlKey || e.metaKey) && (key === KEYS.Z || key === KEYS.Y)) {
-    if (selectedCells.value.length === 1) return
+    if (selectedCells.value.length === 1 && !formulaCell) return
     e.preventDefault()
     if (key === KEYS.Y || e.shiftKey) emit('redo')
     else emit('undo')
@@ -749,44 +691,40 @@ const keydownListener = (e: KeyboardEvent) => {
     }
     else if (e.ctrlKey && key === KEYS.UP) {
       e.preventDefault()
-      const rowIndex = +selectedCells.value[0].split('_')[0]
-      insertRow(rowIndex)
+      insertRow(row)
     }
     else if (e.ctrlKey && key === KEYS.DOWN) {
       e.preventDefault()
-      const rowIndex = +selectedCells.value[0].split('_')[0]
-      insertRow(rowIndex + 1)
+      insertAfterCell('row', row, col)
     }
     else if (e.ctrlKey && key === KEYS.LEFT) {
       e.preventDefault()
-      const colIndex = +selectedCells.value[0].split('_')[1]
-      insertCol(colIndex)
+      insertCol(col)
     }
     else if (e.ctrlKey && key === KEYS.RIGHT) {
       e.preventDefault()
-      const colIndex = +selectedCells.value[0].split('_')[1]
-      insertCol(colIndex + 1)
+      insertAfterCell('col', row, col)
     }
     else if (key === KEYS.UP) {
-      if (cellEditorRef.value?.[0]?.isAtBoundary('start')) {
+      if (formulaCell || cellEditorRef.value?.[0]?.isAtBoundary('start')) {
         e.preventDefault()
         moveActiveCell('UP')
       }
     }
     else if (key === KEYS.DOWN) {
-      if (cellEditorRef.value?.[0]?.isAtBoundary('end')) {
+      if (formulaCell || cellEditorRef.value?.[0]?.isAtBoundary('end')) {
         e.preventDefault()
         moveActiveCell('DOWN')
       }
     }
     else if (key === KEYS.LEFT) {
-      if (cellEditorRef.value?.[0]?.isAtBoundary('start')) {
+      if (formulaCell || cellEditorRef.value?.[0]?.isAtBoundary('start')) {
         e.preventDefault()
         moveActiveCell('LEFT')
       }
     }
     else if (key === KEYS.RIGHT) {
-      if (cellEditorRef.value?.[0]?.isAtBoundary('end')) {
+      if (formulaCell || cellEditorRef.value?.[0]?.isAtBoundary('end')) {
         e.preventDefault()
         moveActiveCell('RIGHT')
       }
@@ -806,6 +744,7 @@ onUnmounted(() => {
 
 // 单元格文字输入时更新表格数据
 const handleInput = (value: string, rowIndex: number, colIndex: number, ignore: boolean) => {
+  if (tableCells.value[rowIndex]?.[colIndex]?.formula !== undefined) return
   // 内容立即提交，历史快照仍由父组件防抖，切格时不会遗留待提交的输入。
   const data = [...tableCells.value]
   data[rowIndex] = [...data[rowIndex]]
@@ -834,7 +773,7 @@ const insertExcelData = async (data: string[][], rowIndex: number, colIndex: num
       for (let j = 0; j < maxCol; j++) {
         const col = colIndex + j
         const cell = cells[row][col]
-        if (!cell) continue
+        if (!cell || cell.formula !== undefined) continue
 
         let value = plainTextToTableHTML(data[i][j])
         const editor = activedCell.value === `${row}_${col}` ? cellEditorRef.value?.[0] : null
@@ -855,30 +794,11 @@ const insertExcelData = async (data: string[][], rowIndex: number, colIndex: num
   })
 }
 
-// 获取有效的单元格（排除掉被合并的单元格）
-const getEffectiveTableCells = () => {
-  const effectiveTableCells = []
-
-  for (let i = 0; i < tableCells.value.length; i++) {
-    const rowCells = tableCells.value[i]
-    const _rowCells = []
-    for (let j = 0; j < rowCells.length; j++) {
-      if (!isHideCell(i, j)) _rowCells.push(rowCells[j])
-    }
-    if (_rowCells.length) effectiveTableCells.push(_rowCells)
-  }
-
-  return effectiveTableCells
-}
-
-// 检查是否可以删除行和列：有效的行/列数大于1
-const checkCanDeleteRowOrCol = () => {
-  const effectiveTableCells = getEffectiveTableCells()
-  const canDeleteRow = effectiveTableCells.length > 1
-  const canDeleteCol = effectiveTableCells[0].length > 1
-
-  return { canDeleteRow, canDeleteCol }
-}
+// 合并表头不改变真实列数，删除到只剩最后一行或一列才需禁止。
+const checkCanDeleteRowOrCol = () => ({
+  canDeleteRow: tableCells.value.length > 1,
+  canDeleteCol: tableCells.value[0].length > 1,
+})
 
 const getCommandTargetCell = () => {
   const selectedCell = selectedCells.value.find(cell => !hideCells.value.includes(cell))
@@ -891,17 +811,51 @@ const getCommandTargetCell = () => {
 const execTableCommand = (payload: TableCommand) => {
   if (payload.targetId !== props.elementId) return
 
+  if (payload.command === 'set-formula-decimal-places') {
+    if (handleElementId.value !== props.elementId) return
+    const places = payload.formulaDecimalPlaces
+    if (places === undefined || places !== null && (!Number.isInteger(places) || places < 0 || places > 5)) return
+    const data = tableCells.value.map((row, r) => row.map((cell, c) => {
+      if (cell.id !== payload.cellId || cell.formula === undefined || isHideCell(r, c)) return cell
+      if (cell.formulaDecimalPlaces === (places ?? undefined)) return cell
+      const result = { ...cell }
+      if (places === null) delete result.formulaDecimalPlaces
+      else result.formulaDecimalPlaces = places
+      return result
+    }))
+    if (data.some((row, r) => row.some((cell, c) => cell !== tableCells.value[r][c]))) emit('change', data, { immediate: true })
+    return
+  }
+
+  if (payload.command === 'set-formula') {
+    if (handleElementId.value !== props.elementId || payload.formula === undefined) return
+    const data = tableCells.value.map((row, r) => row.map((cell, c) => {
+      if (cell.id !== payload.cellId || isHideCell(r, c)) return cell
+      if (payload.formula === cell.formula || payload.formula === null && cell.formula === undefined) return cell
+      cellEditorStates.delete(cell.id)
+      if (payload.formula === null) return { ...displayData.value[r][c] }
+      const style = cell.formula === undefined
+        ? { ...cell.style, ...getTableTextAttrs(EditorState.create({ doc: parseTableText(cell.text) }), cell.style) }
+        : cell.style
+      return { ...cell, style, text: '', formula: payload.formula }
+    }))
+    if (!data.some((row, r) => row.some((cell, c) => cell !== tableCells.value[r][c]))) return
+    emit('change', data, { immediate: true })
+    return
+  }
+
   const targetCell = getCommandTargetCell()
   const isBefore = payload.position === 'before'
 
   if (payload.command === 'insert-row') {
-    const rowIndex = targetCell ? (isBefore ? targetCell.rowIndex : targetCell.rowIndex + 1) : (isBefore ? 0 : tableCells.value.length)
-    return insertRow(rowIndex)
+    if (!targetCell) return insertRow(isBefore ? 0 : tableCells.value.length)
+    if (isBefore) return insertRow(targetCell.rowIndex)
+    return insertAfterCell('row', targetCell.rowIndex, targetCell.colIndex)
   }
   if (payload.command === 'insert-col') {
-    const colCount = tableCells.value[0]?.length || 0
-    const colIndex = targetCell ? (isBefore ? targetCell.colIndex : targetCell.colIndex + 1) : (isBefore ? 0 : colCount)
-    return insertCol(colIndex)
+    if (!targetCell) return insertCol(isBefore ? 0 : tableCells.value[0].length)
+    if (isBefore) return insertCol(targetCell.colIndex)
+    return insertAfterCell('col', targetCell.rowIndex, targetCell.colIndex)
   }
   const { canDeleteRow, canDeleteCol } = checkCanDeleteRowOrCol()
 
@@ -954,14 +908,14 @@ const contextmenus = (el: HTMLElement): ContextmenuItem[] => {
       text: '插入列',
       children: [
         { text: '到左侧', handler: () => insertCol(colIndex) },
-        { text: '到右侧', handler: () => insertCol(colIndex + 1) },
+        { text: '到右侧', handler: () => insertAfterCell('col', rowIndex, colIndex) },
       ],
     },
     {
       text: '插入行',
       children: [
         { text: '到上方', handler: () => insertRow(rowIndex) },
-        { text: '到下方', handler: () => insertRow(rowIndex + 1) },
+        { text: '到下方', handler: () => insertAfterCell('row', rowIndex, colIndex) },
       ],
     },
     {
@@ -1055,6 +1009,7 @@ table {
 
   .cell {
     position: relative;
+    outline: 0;
     white-space: normal;
     word-wrap: break-word;
     vertical-align: middle;
@@ -1074,8 +1029,6 @@ table {
   }
 
   .cell-text {
-    padding: 5px;
-    line-height: 1.5;
     user-select: none;
     display: flex;
     flex-direction: column;

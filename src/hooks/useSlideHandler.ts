@@ -1,12 +1,10 @@
 import { computed } from 'vue'
 import { storeToRefs } from 'pinia'
 import { nanoid } from 'nanoid'
-import { useMainStore, useSlidesStore } from '@/store'
+import { useMainStore, useSlidesStore, useSnapshotStore } from '@/store'
 import type { Slide } from '@/types/slides'
-import { presentationMorphKeyForCopy } from '@pptist/presentation-core'
 import { copyText, readClipboard } from '@/utils/clipboard'
 import { encrypt } from '@/utils/crypto'
-import { createElementIdMap, remapLineConnections, remapWidgetStateKeyForCopy } from '@/utils/element'
 import { KEYS } from '@/configs/hotkey'
 import message from '@/utils/message'
 import usePasteTextClipboardData from '@/hooks/usePasteTextClipboardData'
@@ -19,13 +17,13 @@ export default () => {
   const { selectedSlidesIndex: _selectedSlidesIndex, activeElementIdList } = storeToRefs(mainStore)
   const { currentSlide, slides, theme, slideIndex } = storeToRefs(slidesStore)
 
-  const selectedSlidesIndex = computed(() => [..._selectedSlidesIndex.value, slideIndex.value])
-  const selectedSlides = computed(() => slides.value.filter((item, index) => selectedSlidesIndex.value.includes(index)))
+  const selectedSlidesIndex = computed(() => new Set([..._selectedSlidesIndex.value, slideIndex.value]))
+  const selectedSlides = computed(() => slides.value.filter((item, index) => selectedSlidesIndex.value.has(index)))
   const selectedSlidesId = computed(() => selectedSlides.value.map(item => item.id))
 
   const { pasteTextClipboardData } = usePasteTextClipboardData()
   const { addSlidesFromData } = useAddSlidesOrElements()
-  const { addHistorySnapshot } = useHistorySnapshot()
+  const { addHistorySnapshot, flushHistorySnapshots } = useHistorySnapshot()
 
   // 重置幻灯片
   const resetSlides = () => {
@@ -40,6 +38,8 @@ export default () => {
     slidesStore.updateSlideIndex(0)
     mainStore.setActiveElementIdList([])
     slidesStore.setSlides([emptySlide])
+    mainStore.updateSelectedSlidesIndex([])
+    addHistorySnapshot()
   }
 
   /**
@@ -64,8 +64,12 @@ export default () => {
       data: selectedSlides.value,
     }))
 
-    copyText(text).then(() => {
+    return copyText(text).then(() => {
       mainStore.setThumbnailsFocus(true)
+      return true
+    }).catch(() => {
+      message.warning('无法复制幻灯片，请检查剪贴板权限')
+      return false
     })
   }
 
@@ -93,23 +97,9 @@ export default () => {
 
   // 根据模板创建新页面
   const createSlideByTemplate = (slide: Slide) => {
-    const { groupIdMap, elIdMap } = createElementIdMap(slide.elements)
-
-    for (const element of slide.elements) {
-      const newId = elIdMap[element.id]
-      element.morphKey = presentationMorphKeyForCopy(element, newId, false)
-      remapWidgetStateKeyForCopy(element, newId, false)
-      remapLineConnections(element, elIdMap)
-      element.id = newId
-      if (element.groupId) element.groupId = groupIdMap[element.groupId]
-    }
-    const newSlide = {
-      ...slide,
-      id: nanoid(10),
-    }
     mainStore.setActiveElementIdList([])
-    slidesStore.addSlide(newSlide)
-    addHistorySnapshot()
+    // Templates share animation/link remapping but get new widget and Morph identities.
+    addSlidesFromData([JSON.parse(JSON.stringify(slide))], false)
   }
 
   // 将当前页复制一份到下一页
@@ -120,20 +110,35 @@ export default () => {
 
   // 删除当前页，若将删除全部页面，则执行重置幻灯片操作
   const deleteSlide = (targetSlidesId = selectedSlidesId.value) => {
-    if (slides.value.length === targetSlidesId.length) resetSlides()
-    else slidesStore.deleteSlide(targetSlidesId)
+    const ids = new Set(targetSlidesId)
+    if (!ids.size) return
+    if (slides.value.every(slide => ids.has(slide.id))) return resetSlides()
+    slidesStore.deleteSlide(targetSlidesId)
 
     mainStore.updateSelectedSlidesIndex([])
 
     addHistorySnapshot()
   }
 
+  const allSelectedSlidesHidden = computed(() => selectedSlides.value.every(slide => slide.hidden))
+
+  // 仅当选中的页面全部隐藏时取消隐藏，混合选择时统一隐藏。
+  const toggleSlideHidden = () => {
+    const hidden = !allSelectedSlidesHidden.value
+    slidesStore.$patch({
+      slides: slides.value.map((slide, index) =>
+        selectedSlidesIndex.value.has(index) && slide.hidden !== hidden ? { ...slide, hidden } : slide),
+    })
+    addHistorySnapshot()
+  }
+
   // 将当前页复制后删除（剪切）
   // 由于复制操作会导致多选状态消失，所以需要提前将需要删除的页面ID进行缓存
-  const cutSlide = () => {
-    const targetSlidesId = [...selectedSlidesId.value]
-    copySlide()
-    deleteSlide(targetSlidesId)
+  const cutSlide = async () => {
+    const selected = selectedSlides.value
+    if (await copySlide() && selected.every(slide => slides.value.includes(slide))) {
+      deleteSlide(selected.map(slide => slide.id))
+    }
   }
 
   // 选中全部幻灯片
@@ -144,33 +149,52 @@ export default () => {
   }
 
   // 拖拽调整幻灯片顺序同步数据
-  const sortSlides = (newIndex: number, oldIndex: number) => {
-    if (oldIndex === newIndex) return
-  
-    const _slides: Slide[] = JSON.parse(JSON.stringify(slides.value))
+  const sortSlides = (newIndex: number, oldIndex: number, oldIndices = [oldIndex], newIndices = [newIndex]) => {
+    const length = slides.value.length
+    const movingIndices = new Set(oldIndices)
+    if (!oldIndices.length || movingIndices.size !== oldIndices.length || oldIndices.length !== newIndices.length ||
+        [...oldIndices, ...newIndices].some(i => !Number.isInteger(i) || i < 0 || i >= length)) return
 
-    const movingSlide = _slides[oldIndex]
-    const movingSlideSection = movingSlide.sectionTag
-    if (movingSlideSection) {
-      const movingSlideSectionNext = _slides[oldIndex + 1]
-      delete movingSlide.sectionTag
-      if (movingSlideSectionNext && !movingSlideSectionNext.sectionTag) {
-        movingSlideSectionNext.sectionTag = movingSlideSection
+    const insertIndex = Math.min(...newIndices)
+    const moving: Slide[] = []
+    const remaining: Slide[] = []
+    // Reordering only changes section references. Keep slide contents intact.
+    const _slides = slides.value.map(slide => ({ ...slide }))
+    for (const [index, slide] of _slides.entries()) {
+      if (movingIndices.has(index)) moving.push(slide)
+      else remaining.push(slide)
+    }
+    if (moving.every((slide, i) => remaining.length === 0 || slides.value[insertIndex + i]?.id === slide.id)) return
+
+    flushHistorySnapshots()
+    const currentSlideId = currentSlide.value.id
+    const previousSlideIndex = slideIndex.value
+    // 移动节首页时，将节标记交给该节第一张未移动的页面；该节被移空则移除。
+    for (let i = 0; i < _slides.length; i++) {
+      const section = _slides[i].sectionTag
+      if (!section || !movingIndices.has(i)) continue
+      delete _slides[i].sectionTag
+      for (let j = i + 1; j < _slides.length && !_slides[j].sectionTag; j++) {
+        if (!movingIndices.has(j)) {
+          _slides[j].sectionTag = section
+          break
+        }
       }
     }
-    if (newIndex === 0) {
-      const firstSection = _slides[0].sectionTag
-      if (firstSection) {
-        delete _slides[0].sectionTag
-        movingSlide.sectionTag = firstSection
-      }
-    }
 
-    const _slide = _slides[oldIndex]
-    _slides.splice(oldIndex, 1)
-    _slides.splice(newIndex, 0, _slide)
-    slidesStore.setSlides(_slides)
-    slidesStore.updateSlideIndex(newIndex)
+    if (insertIndex === 0 && remaining[0]?.sectionTag) {
+      moving[0].sectionTag = remaining[0].sectionTag
+      delete remaining[0].sectionTag
+    }
+    remaining.splice(insertIndex, 0, ...moving)
+
+    slidesStore.$patch({
+      slides: remaining,
+      slideIndex: oldIndices.length > 1 ? remaining.findIndex(slide => slide.id === currentSlideId) : insertIndex,
+    })
+    // 排序会改变页面索引，上一份快照需要保留排序前的索引。
+    const snapshotStore = useSnapshotStore()
+    snapshotStore.addSnapshot(previousSlideIndex)
   }
 
   const isEmptySlide = computed(() => {
@@ -188,6 +212,8 @@ export default () => {
     createSlideByTemplate,
     copyAndPasteSlide,
     deleteSlide,
+    allSelectedSlidesHidden,
+    toggleSlideHidden,
     cutSlide,
     selectAllSlide,
     sortSlides,

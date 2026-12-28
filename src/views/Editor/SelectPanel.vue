@@ -147,7 +147,7 @@ import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useSlidesStore, useMainStore } from '@/store'
 import type { PPTElement, Slide } from '@/types/slides'
-import { createPresentationMorphCandidates, matchMorphElements } from '@pptist/presentation-core'
+import { createPresentationMorphCandidates, findVisibleSlideIndex, matchMorphElements } from '@pptist/presentation-core'
 import useOrderElement from '@/hooks/useOrderElement'
 import useHideElement from '@/hooks/useHideElement'
 import useSelectElement from '@/hooks/useSelectElement'
@@ -170,7 +170,8 @@ const { toggleHideElement, showAllElements, hideAllElements } = useHideElement()
 const { unlockElement } = useLockElement()
 const { addHistorySnapshot } = useHistorySnapshot()
 
-const previousSlide = computed(() => slideIndex.value > 0 ? slides.value[slideIndex.value - 1] : undefined)
+const previousIndex = computed(() => findVisibleSlideIndex(slides.value, slideIndex.value, -1))
+const previousSlide = computed(() => slides.value[previousIndex.value])
 const morphEnabled = computed(() => currentSlide.value.transition?.type === 'morph')
 const morphConfig = computed(() => currentSlide.value.transition?.type === 'morph'
   ? currentSlide.value.transition.morph || { mode: 'byObject' as const }
@@ -277,7 +278,7 @@ const beginMorphSourcePicking = (targetId: string) => {
     sourceSlideId: previousSlide.value.id,
   }
   mainStore.setActiveElementIdList([])
-  slidesStore.updateSlideIndex(slideIndex.value - 1)
+  slidesStore.updateSlideIndex(previousIndex.value)
 }
 const returnToPendingTarget = (pending: PendingMorphAssociation) => {
   const targetIndex = slides.value.findIndex(slide => slide.id === pending.targetSlideId)

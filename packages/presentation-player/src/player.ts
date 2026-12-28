@@ -1,6 +1,6 @@
 import {
   PresentationPlayerController,
-  compileTimeline,
+  findVisibleSlideIndex,
   createPresentationMorphCandidates,
   createAnimationPlan,
   matchMorphElements,
@@ -261,10 +261,13 @@ export class DomPresentationPlayer implements PresentationPlayer {
     }
   }
 
-  load(source: PlayerDocumentSource, startIndex = this.options.startIndex || 0) {
+  load(source: PlayerDocumentSource, startIndex = this.options.startIndex) {
     if (this.destroyed) throw new Error('The presentation player has been destroyed.')
-    this.interruptPlaybackQueue()
     const presentation = parsePlayerDocument(source)
+    if (startIndex === undefined && presentation.slides.length && presentation.slides.every(slide => slide.hidden)) {
+      throw new RangeError('No visible slides. Specify startIndex to preview a hidden slide.')
+    }
+    this.interruptPlaybackQueue()
 
     this.widgetStateStore = this.options.widgetStateStore || createWidgetStateStore()
     this.presentation = presentation
@@ -285,13 +288,18 @@ export class DomPresentationPlayer implements PresentationPlayer {
 
   next() {
     const generation = this.playbackGeneration
-    return this.enqueuePlayback(generation, () => this.advance(generation))
+    return this.enqueuePlayback(generation, () => {
+      this.options.onNavigationStart?.({ type: 'next', from: this.state })
+      return this.advance(generation)
+    })
   }
 
   previous() {
     const generation = this.playbackGeneration
     return this.enqueuePlayback(generation, async () => {
       const fromIndex = this.controller.slideIndex
+      this.options.onNavigationStart?.({ type: 'previous', from: this.state })
+      if (generation !== this.playbackGeneration) return this.state
       const action = this.controller.previous()
       this.ended = false
       if (action.type === 'animations') this.renderCurrentSlide(action.stepIndex)
@@ -303,8 +311,12 @@ export class DomPresentationPlayer implements PresentationPlayer {
   }
 
   goTo(slideIndex: number) {
+    if (this.destroyed) return this.state
     this.interruptPlaybackQueue()
     const fromIndex = this.controller.slideIndex
+    const generation = this.playbackGeneration
+    this.options.onNavigationStart?.({ type: 'goTo', from: this.state, slideIndex })
+    if (generation !== this.playbackGeneration) return this.state
     this.controller.goTo(slideIndex)
     const changedSlide = this.controller.slideIndex !== fromIndex
     const entryPlan = changedSlide ? this.controller.consumeSlideEntryAnimations() : undefined
@@ -315,6 +327,7 @@ export class DomPresentationPlayer implements PresentationPlayer {
   }
 
   goToStep(slideIndex: number, stepIndex: number) {
+    if (this.destroyed) return this.state
     this.interruptPlaybackQueue()
     this.controller.seek(slideIndex, stepIndex)
     this.ended = false
@@ -436,7 +449,7 @@ export class DomPresentationPlayer implements PresentationPlayer {
       return
     }
 
-    const steps = compileTimeline(slide.animationTimeline)
+    const steps = this.controller.currentSteps
     const widgetChannel = new WidgetPlaybackChannel({
       slideId: slide.id,
       slideIndex: toIndex,
@@ -547,10 +560,11 @@ export class DomPresentationPlayer implements PresentationPlayer {
         else if (!hasScopedTarget(animation)) root.style.visibility = 'hidden'
       }
     }
-    for (const step of steps.slice(0, appliedStepCount)) {
-      for (const animation of step.animations) this.applyFinalState(animation)
-    }
-    for (const step of steps.slice(appliedStepCount)) {
+    for (const [index, step] of steps.entries()) {
+      if (index < appliedStepCount) {
+        for (const animation of step.animations) this.applyFinalState(animation)
+        continue
+      }
       for (const animation of step.animations) {
         if (animation.effect.class !== 'entrance' || !hasScopedTarget(animation) || animation.target.widgetPart) continue
         const root = this.targetNode(animation)
@@ -997,7 +1011,7 @@ export class DomPresentationPlayer implements PresentationPlayer {
     const keyboardScope = this.options.keyboardScope || 'host'
     if (keyboardScope === 'host' && activeElement !== this.host && !this.host.contains(activeElement)) return
     const target = event.target as Element | null
-    if (target && target !== this.host && target.closest(INTERACTIVE_SELECTOR)) return
+    if (target && target !== this.host && target.closest?.(INTERACTIVE_SELECTOR)) return
 
     if (
       event.key === 'ArrowRight' ||
@@ -1014,13 +1028,13 @@ export class DomPresentationPlayer implements PresentationPlayer {
       event.preventDefault()
       void this.previous()
     }
-    else if (event.key === 'Home') {
+    else if (event.key === 'Home' || event.key === 'End') {
       event.preventDefault()
-      this.goTo(0)
-    }
-    else if (event.key === 'End') {
-      event.preventDefault()
-      this.goTo(this.presentation.slides.length - 1)
+      const slides = this.presentation.slides
+      const target = event.key === 'Home'
+        ? findVisibleSlideIndex(slides, -1, 1)
+        : findVisibleSlideIndex(slides, slides.length, -1)
+      if (target !== -1) this.goTo(target)
     }
   }
 
@@ -1080,6 +1094,12 @@ export const createPresentationPlayer = (
   options: PlayerOptions = {},
 ): PresentationPlayer => {
   const player = new DomPresentationPlayer(container, options)
-  player.load(presentation, options.startIndex)
-  return player
+  try {
+    player.load(presentation, options.startIndex)
+    return player
+  }
+  catch (error) {
+    player.destroy()
+    throw error
+  }
 }

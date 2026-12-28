@@ -1,12 +1,13 @@
 import tinycolor from 'tinycolor2'
 import * as echarts from 'echarts/core'
-import { BarChart, LineChart, PieChart, RadarChart, ScatterChart } from 'echarts/charts'
+import { BarChart, FunnelChart, LineChart, PieChart, RadarChart, ScatterChart } from 'echarts/charts'
 import { LegendComponent } from 'echarts/components'
 import { SVGRenderer } from 'echarts/renderers'
 import type { EChartsOption } from 'echarts'
 
 echarts.use([
   BarChart,
+  FunnelChart,
   LineChart,
   PieChart,
   RadarChart,
@@ -15,7 +16,7 @@ echarts.use([
   SVGRenderer,
 ])
 
-export type PlayerChartType = 'bar' | 'column' | 'line' | 'pie' | 'ring' | 'area' | 'radar' | 'scatter'
+export type PlayerChartType = 'bar' | 'column' | 'line' | 'pie' | 'ring' | 'area' | 'radar' | 'scatter' | 'funnel'
 
 export interface PlayerChartData {
   labels: string[]
@@ -133,6 +134,25 @@ export const getChartOption = ({
             : undefined,
           label: { show: true, fontSize: 14, fontWeight: 'bold' },
         },
+      }],
+    }
+  }
+
+  if (type === 'funnel') {
+    return {
+      color,
+      textStyle,
+      legend: { top: 'bottom', textStyle },
+      series: [{
+        type: 'funnel',
+        sort: 'none',
+        left: '6%',
+        right: '30%',
+        top: '6%',
+        bottom: '10%',
+        gap: 2,
+        data: (data.series[0] || []).map((value, index) => ({ name: data.labels[index], value })),
+        label: { color: textColor, formatter: '{b} {c}' },
       }],
     }
   }

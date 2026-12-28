@@ -2,6 +2,7 @@
   <div class="base-view" :class="{ 'laser-pen': laserPen }">
     <PresentationPlayerCanvas
       @ready="attachPresentationPlayer"
+      @navigation="broadcastNavigation"
       @stateChange="syncPresentationPlayerState"
       v-contextmenu="contextmenus"
     />
@@ -47,7 +48,7 @@
       </div>
     </div>
 
-    <BottomThumbnails v-if="bottomThumbnailsVisible" />
+    <BottomThumbnails v-if="bottomThumbnailsVisible" :turnSlideToIndex="turnSlideToIndex" />
   </div>
 </template>
 
@@ -57,7 +58,6 @@ import { storeToRefs } from 'pinia'
 import { useSlidesStore } from '@/store'
 import type { ContextmenuItem } from '@/components/Contextmenu/types'
 import { enterFullscreen } from '@/utils/fullscreen'
-import { audienceViewUrl } from '@/configs/presentationPlayer'
 import useScreening from '@/hooks/useScreening'
 import useExecPlay from './hooks/useExecPlay'
 import useSlideSize from './hooks/useSlideSize'
@@ -83,20 +83,19 @@ const {
   setAutoPlayInterval,
   loopPlay,
   setLoopPlay,
-  turnPrevSlide,
-  turnNextSlide,
+  navigationMenu,
   turnSlideToIndex,
   execPrev,
   execNext,
   laserPen,
-  broadcastExit,
+  broadcastNavigation,
   attachPresentationPlayer,
   syncPresentationPlayerState,
 } = useExecPlay()
 
 const { slideWidth, slideHeight } = useSlideSize()
-const { exitScreening: _exitScreening } = useScreening()
-const { fullscreenState, manualExitFullscreen } = useFullscreen()
+const { exitScreening } = useScreening()
+const { fullscreenState, manualExitFullscreen, openAudienceView } = useFullscreen()
 
 const rightToolsVisible = ref(false)
 const writingBoardToolVisible = ref(false)
@@ -104,66 +103,18 @@ const timerlVisible = ref(false)
 const slideThumbnailModelVisible = ref(false)
 const bottomThumbnailsVisible = ref(false)
 
-const openAudienceView = () => {
-  manualExitFullscreen()
-  window.open(audienceViewUrl(), 'pptist-audience', 'popup')
-}
-
-const exitScreening = () => {
-  broadcastExit()
-  _exitScreening()
-}
-
 const contextmenus = (): ContextmenuItem[] => {
   return [
-    {
-      text: '上一页',
-      subText: '↑ ←',
-      disable: slideIndex.value <= 0,
-      handler: () => turnPrevSlide(),
-    },
-    {
-      text: '下一页',
-      subText: '↓ →',
-      disable: slideIndex.value >= slides.value.length - 1,
-      handler: () => turnNextSlide(),
-    },
-    {
-      text: '第一页',
-      disable: slideIndex.value === 0,
-      handler: () => turnSlideToIndex(0),
-    },
-    {
-      text: '最后一页',
-      disable: slideIndex.value === slides.value.length - 1,
-      handler: () => turnSlideToIndex(slides.value.length - 1),
-    },
+    ...navigationMenu(),
     { divider: true },
     {
       text: autoPlayTimer.value ? '取消自动放映' : '自动放映',
       handler: autoPlayTimer.value ? closeAutoPlay : autoPlay,
-      children: [
-        {
-          text: '2.5秒',
-          subText: autoPlayInterval.value === 2500 ? '√' : '',
-          handler: () => setAutoPlayInterval(2500),
-        },
-        {
-          text: '5秒',
-          subText: autoPlayInterval.value === 5000 ? '√' : '',
-          handler: () => setAutoPlayInterval(5000),
-        },
-        {
-          text: '7.5秒',
-          subText: autoPlayInterval.value === 7500 ? '√' : '',
-          handler: () => setAutoPlayInterval(7500),
-        },
-        {
-          text: '10秒',
-          subText: autoPlayInterval.value === 10000 ? '√' : '',
-          handler: () => setAutoPlayInterval(10000),
-        },
-      ],
+      children: [2500, 5000, 7500, 10000].map(ms => ({
+        text: `${ms / 1000}秒`,
+        subText: autoPlayInterval.value === ms ? '√' : '',
+        handler: () => setAutoPlayInterval(ms),
+      })),
     },
     {
       text: '循环放映',
