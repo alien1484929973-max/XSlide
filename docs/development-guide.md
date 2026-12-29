@@ -357,6 +357,14 @@ helper，不应被当作行为规范或单独修补。
 
 [WPS 往返实测](./pptx-fidelity.md) 列出保留原版、标准版和纯图版的适用范围。完整打开普通 PPTX 并确认页序和来源一致后，编辑器在 `originalPptx` 中暂存原文件、文稿快照与精确匹配的对象 ID，切换文稿时释放。原文件不进入历史、文稿序列化或云端保存。`src/utils/pptxOriginal.ts` 比较编辑前后的语义，排除自动测量造成的高度差异。`packages/presentation-core/src/pptxOriginal.ts` 核对源包、页序、对象类型和 ID，`pptxTextEdit.ts` 核对原文和格式分段。未修改时直接交付原文件，回写失败不输出部分改动，用户可自行选择标准版。
 
+在本机和教师入口，用户主动选择后，`src/services/originalLibrary.ts` 用独立的 IndexedDB 保存导入时的字节、基准文稿和对象 ID。文稿 ID 与来源页用于恢复候选，真正回写仍需通过上述检查。取消、删除文稿或成功保存已替换的来源会清理当前浏览器的关联。没有跨设备缓存同步。
+
+### XClass 教师端接入
+
+本机服务仅在 `/?embed=xclass` 允许指定教师来源嵌入。变更来源时同步检查 `backend/local-server.mjs` 的 frame-ancestors 和 `src/services/embedded.ts` 的父窗口校验。父窗口发起 `xslide:connect:1`，通过独占 MessagePort 传递文稿请求、响应和未保存状态。编辑器不持有教师凭据，不启动本机智能体。普通独立入口继续使用原 API。
+
+教师端负责登录、插件权限和修订号校验。请求仅含 list、get、create、save、rename、duplicate、delete。文稿请求上限 50 MiB，单张 PNG、JPEG、WebP 上限 25 MiB。课件应用不接收学生数据或执行项目活动。联调至少覆盖未安装、安装、导入编辑、未保存返回、保存重开、卸载重装、冲突、放映和原版导出。
+
 标准版导出的 PPTX 如带有互动原稿，编辑器允许选择恢复原稿或读取外部编辑的版面。两条路径独立，选择原稿不会合并 WPS 后改的文字。纯图版只包含页面图片，保留隐藏状态。组合动画展开时，同批后续成员使用与上一动画同时触发，避免增加点击次数。
 
 普通 PPTX 版面导入合并两条信息流。`pptxTheme.ts` 补充单母版的简体中文主题字体和表格主题色。

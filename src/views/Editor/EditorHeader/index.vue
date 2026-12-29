@@ -3,7 +3,7 @@
     <div class="left">
       <Popover trigger="click" placement="bottom-start" v-model:value="mainMenuVisible">
         <template #content>
-          <div class="main-menu">
+          <div v-if="!isEmbedded()" class="main-menu">
             <div class="ai-menu" @click="openAIPPTDialog(); mainMenuVisible = false">
               <div class="icon"><i-custom:click /></div>
               <div class="aippt-content">
@@ -12,7 +12,7 @@
               </div>
             </div>
           </div>
-          <Divider :margin="10" />
+          <Divider v-if="!isEmbedded()" :margin="10" />
           <div class="import-section">
             <div class="import-label">导入文件</div>
             <div class="import-grid">
@@ -111,10 +111,10 @@
           <div class="arrow-btn"><i-icon-park-outline:down class="arrow" /></div>
         </Popover>
       </div>
-      <div class="menu-item" v-tooltip="'AI生成PPT'" @click="openAIPPTDialog(); mainMenuVisible = false">
+      <div v-if="!isEmbedded()" class="menu-item" v-tooltip="'AI生成PPT'" @click="openAIPPTDialog(); mainMenuVisible = false">
         <span class="text ai">AI</span>
       </div>
-      <div class="menu-item ai-workspace-toggle" :class="{ active: showAIWorkspace }" v-tooltip="'AI 创作与直接修改'" @click="mainStore.setAIWorkspaceState(!showAIWorkspace)">
+      <div v-if="!isEmbedded()" class="menu-item ai-workspace-toggle" :class="{ active: showAIWorkspace }" v-tooltip="'AI 创作与直接修改'" @click="mainStore.setAIWorkspaceState(!showAIWorkspace)">
         <i-icon-park-outline:magic class="icon" /><span class="workspace-label">AI 创作</span>
       </div>
       <div class="menu-item" v-tooltip="'导出'" @click="setDialogForExport('pptx')">
@@ -148,6 +148,7 @@ import useImport from '@/hooks/useImport'
 import useSlideHandler from '@/hooks/useSlideHandler'
 import type { DialogForExportTypes } from '@/types/export'
 import modal from '@/utils/modal'
+import { isEmbedded } from '@/services/embedded'
 import { isLocalEditor } from '@/configs/storage'
 
 import HotkeyDoc from './HotkeyDoc.vue'
@@ -223,7 +224,7 @@ const manualSave = async () => {
     return
   }
   if ((!dirty.value && saveStatus.value !== 'error') || saveStatus.value === 'saving') return
-  if (await documentsStore.retrySave()) message.success(isLocalEditor() ? '文稿已保存到本机' : '文稿已保存到云端')
+  if (await documentsStore.retrySave()) message.success(isEmbedded() ? '文稿已保存到教师端' : isLocalEditor() ? '文稿已保存到本机' : '文稿已保存到云端')
   else message.error(documentsStore.error || '保存失败')
 }
 </script>

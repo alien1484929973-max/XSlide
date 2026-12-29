@@ -49,7 +49,7 @@
       <div v-if="exportMode === 'original'" class="compatibility" :class="{ 'status-approximate': originalError }">
         <strong>{{ originalError ? '无法保留原版' : originalSummary }}</strong>
         <span v-if="originalError" role="alert">{{ originalError }}。可改用标准版，原文件不会被覆盖。</span>
-        <span v-else>保留原文件中的母版、动画、备注、隐藏内容和媒体。仅本次打开可用，导出后可用 WPS 继续编辑。</span>
+        <span v-else>保留母版、动画、备注、隐藏内容和媒体。导出后可用 WPS 继续编辑。</span>
       </div>
       <template v-else-if="exportMode === 'standard'">
         <div class="row">
@@ -83,10 +83,17 @@
         </div>
       </template>
       <div class="tip" v-else>每页导出为一张图片，无法编辑对象、播放动画或恢复互动原稿。</div>
+      <div v-if="exportMode === 'original' && originalPptx" class="tip">
+        <label v-if="canRemember">
+          <input type="checkbox" :checked="originalPptx.remembered" :disabled="remembering" @change="toggleOriginal" />
+          保存文稿并在此浏览器保留原 PPTX 和导入快照
+        </label>
+        <div>{{ sourceHint || (originalPptx.remembered ? '已关联，保存后可在此浏览器继续原版编辑。' : '原版仅本次打开可用，关闭前请导出副本。') }}</div>
+      </div>
     </div>
     <div class="btns">
-      <Button class="btn export" type="primary" :disabled="exportMode === 'original' && !!originalError" @click="execExport()"><i-icon-park-outline:download /> 导出 PPTX</Button>
-      <Button class="btn close" @click="emit('close')">关闭</Button>
+      <Button class="btn export" type="primary" :disabled="remembering || (exportMode === 'original' && !!originalError)" @click="execExport()"><i-icon-park-outline:download /> 导出 PPTX</Button>
+      <Button class="btn close" :disabled="remembering" @click="emit('close')">关闭</Button>
     </div>
 
     <FullscreenSpin :loading="exporting" tip="正在导出..." />
@@ -94,10 +101,13 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, useTemplateRef, watch } from 'vue'
+import { computed, markRaw, ref, useTemplateRef, watch } from 'vue'
 import { saveAs } from 'file-saver'
 import { storeToRefs } from 'pinia'
-import { useSlidesStore } from '@/store'
+import { isEmbedded } from '@/services/embedded'
+import { forgetOriginal, rememberOriginal } from '@/services/originalLibrary'
+import { isLocalEditor } from '@/configs/storage'
+import { useDocumentsStore, useSlidesStore } from '@/store'
 import { analyzePptxExportCompatibility, writeOriginalPptx } from '@xslide/presentation-core'
 import { planOriginalPptx } from '@/utils/pptxOriginal'
 import { serializePresentation } from '@/utils/presentation'
@@ -115,7 +125,37 @@ const emit = defineEmits<{
   (event: 'close'): void
 }>()
 
-const { slides, currentSlide, originalPptx } = storeToRefs(useSlidesStore())
+const slidesStore = useSlidesStore()
+const { slides, currentSlide, originalPptx } = storeToRefs(slidesStore)
+const documents = useDocumentsStore()
+const canRemember = isLocalEditor() || isEmbedded()
+const remembering = ref(false)
+const sourceHint = ref('')
+const toggleOriginal = async (event: Event) => {
+  const input = event.target as HTMLInputElement
+  const source = originalPptx.value
+  const id = documents.activeDocumentId
+  const enabled = input.checked
+  input.checked = !!source?.remembered
+  if (!id || !source || remembering.value) return
+  remembering.value = true
+  sourceHint.value = ''
+  try {
+    if (enabled) {
+      if (!await documents.saveNow() || documents.dirty) throw new Error('save')
+      if (source !== originalPptx.value || id !== documents.activeDocumentId) return
+      await rememberOriginal(id, source)
+    }
+    else await forgetOriginal(id)
+    if (source === originalPptx.value) slidesStore.originalPptx = markRaw({ ...source, remembered: enabled })
+  }
+  catch {
+    sourceHint.value = documents.error || '浏览器无法更新原件，请检查可用空间并单独导出 PPTX。'
+  }
+  finally {
+    remembering.value = false
+  }
+}
 
 const { exportPPTX, exportImagePPTX, exporting } = useExport()
 

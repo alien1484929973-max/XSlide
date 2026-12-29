@@ -10,10 +10,10 @@
       <div class="manager-header">
         <div>
           <h2>我的文稿</h2>
-          <p>共 {{ documents.length }} 个{{ isLocalEditor() ? '本地' : '云端' }}文稿</p>
+          <p>共 {{ documents.length }} 个{{ isEmbedded() ? '教师端' : isLocalEditor() ? '本地' : '云端' }}文稿</p>
         </div>
         <div class="manager-header-actions">
-          <Button @click="mediaSettingsVisible = true"><i-icon-park-outline:setting-two /> 媒体中心</Button>
+          <Button v-if="!isEmbedded()" @click="mediaSettingsVisible = true"><i-icon-park-outline:setting-two /> 媒体中心</Button>
           <Button type="primary" @click="create()"><i-icon-park-outline:plus /> 新建文稿</Button>
         </div>
       </div>
@@ -44,7 +44,7 @@
             <div class="document-meta">
               <span>{{ document.slideCount }} 页 · {{ formatTime(document.updatedAt) }}</span>
               <button
-                class="media-space-id"
+                v-if="!isEmbedded()" class="media-space-id"
                 title="点击复制，可在媒体中心搜索此 ID"
                 @click.stop="copyMediaSpaceId(document.id)"
               >
@@ -66,8 +66,8 @@
       </div>
 
       <div class="manager-footer">
-        <span>{{ isLocalEditor() ? '本地文稿' : `已登录：${user?.username}` }}</span>
-        <button v-if="!isLocalEditor()" @click="logout()"><i-icon-park-outline:logout /> 退出登录</button>
+        <span>{{ isEmbedded() ? '教师端文稿' : isLocalEditor() ? '本地文稿' : `已登录：${user?.username}` }}</span>
+        <button v-if="!isLocalEditor() && !isEmbedded()" @click="logout()"><i-icon-park-outline:logout /> 退出登录</button>
       </div>
     </div>
   </Modal>
@@ -86,6 +86,7 @@ import message from '@/utils/message'
 import Modal from '@/components/Modal.vue'
 import Button from '@/components/Button.vue'
 import MediaSettingsPanel from './MediaSettingsPanel.vue'
+import { isEmbedded } from '@/services/embedded'
 import { isLocalEditor } from '@/configs/storage'
 
 const props = withDefaults(defineProps<{ visible: boolean, width?: number }>(), { width: 760 })

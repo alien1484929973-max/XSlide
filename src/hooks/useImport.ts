@@ -1816,9 +1816,9 @@ export default () => {
           if (aspectRatio !== viewportRatio.value) slidesStore.setViewportRatio(aspectRatio)
           addHistorySnapshot()
         }
-        // Keep the original only in this editing session, outside undo, cloud saves and player data.
+        // Snapshot the bytes now. A disk-backed File can become unreadable when WPS overwrites it.
         slidesStore.originalPptx = metadataAligned && !metadata.incomplete && !metadata.hasEmbeddedSource
-          ? markRaw({ file, baseline: serializePresentation(), exactIds })
+          ? markRaw({ file: new File([arrayBuffer], file.name, { type: file.type }), baseline: serializePresentation(), exactIds })
           : null
       }
       else addSlidesFromData(slides)

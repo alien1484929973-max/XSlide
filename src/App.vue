@@ -1,5 +1,6 @@
 <template>
-  <LoginView v-if="!isAudienceMode && authStatus === 'unauthenticated'" />
+  <div class="connection-error" v-if="embeddedError" role="alert">{{ embeddedError }}</div>
+  <LoginView v-else-if="!embedded && !isAudienceMode && authStatus === 'unauthenticated'" />
   <template v-else-if="slides.length">
     <Screen v-if="screening" />
     <Editor v-else-if="_isPC" />
@@ -9,7 +10,7 @@
 </template>
 
 <script lang="ts" setup>
-import { onBeforeUnmount, onMounted } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { nanoid } from 'nanoid'
 import { useScreenStore, useMainStore, useSlidesStore, useDocumentsStore } from '@/store'
@@ -18,6 +19,7 @@ import { deleteDiscardedDB } from '@/utils/database'
 import { isPC } from '@/utils/common'
 import { startLocalAgent } from '@/agent/bridge'
 
+import { connectEditor, isEmbedded, notifyUnsaved } from '@/services/embedded'
 import Editor from './views/Editor/index.vue'
 import Screen from './views/Screen/index.vue'
 import Mobile from './views/Mobile/index.vue'
@@ -35,6 +37,11 @@ const { slides } = storeToRefs(slidesStore)
 const { screening } = storeToRefs(screenStore)
 const { authStatus, dirty, saveStatus } = storeToRefs(documentsStore)
 
+const embeddedError = ref('')
+const embedded = isEmbedded()
+if (embedded) {
+  watch(() => dirty.value || saveStatus.value === 'saving', notifyUnsaved, { flush: 'sync' })
+}
 const isAudienceMode = new URLSearchParams(window.location.search).get('mode') === 'audience'
 let stopLocalAgent: (() => void) | undefined
 
@@ -47,9 +54,16 @@ onMounted(async () => {
     screenStore.setScreening(true)
   }
   else {
-    await deleteDiscardedDB()
-    await documentsStore.initialize()
-    stopLocalAgent = await startLocalAgent()
+    try {
+      if (embedded) await connectEditor()
+      await deleteDiscardedDB()
+      await documentsStore.initialize()
+      if (embedded && !slides.value.length) throw new Error('无法打开教师文稿库，请返回插件页重试')
+      if (!embedded) stopLocalAgent = await startLocalAgent().catch(() => undefined)
+    }
+    catch (error) {
+      embeddedError.value = error instanceof Error ? error.message : '文稿加载失败'
+    }
   }
 })
 
@@ -69,6 +83,7 @@ window.addEventListener('beforeunload', () => {
 </script>
 
 <style lang="scss">
+.connection-error { padding: 32px; text-align: center; }
 #app {
   height: 100%;
 }

@@ -140,7 +140,11 @@ test('local HTTP runtime rejects foreign origins, missing agent tokens and path 
   })
   const request = (path, init) => fetch(`${server.url}${path}`, init)
   const authorization = { Authorization: `Bearer ${server.token}` }
-  const html = await (await request('/')).text()
+  const standalone = await request('/')
+  assert.equal(standalone.headers.get('content-security-policy'), "frame-ancestors 'none'")
+  const embedded = await request('/?embed=xclass')
+  assert.match(embedded.headers.get('content-security-policy'), /^frame-ancestors https:\/\/tea\.kjxs\.site /)
+  const html = await standalone.text()
   assert.match(html, /name="xslide-mode" content="local"/)
   assert.match(html, /name="pptist-mode" content="local"/)
   assert.equal((await request('/api/agent/health')).status, 401)

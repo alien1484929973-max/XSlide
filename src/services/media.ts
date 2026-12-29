@@ -2,6 +2,7 @@ import type { MediaAsset, MediaKind, MediaUploadProgress } from '@/types/media'
 import type { PresentationContent } from '@/types/cloud'
 import type { PPTElement, Slide } from '@/types/slides'
 import { isLocalEditor } from '@/configs/storage'
+import { isEmbedded } from './embedded'
 
 let pendingUploads = 0
 
@@ -28,7 +29,7 @@ interface UploadMediaOptions {
 // Check before replacing an open presentation. Count UTF-8 and base64 bytes,
 // leaving room in the 50 MiB request for the theme, title and save envelope.
 export const assertLocalPresentationSize = (slides: Slide[]) => {
-  if (!isLocalEditor()) return
+  if (!isLocalEditor() && !isEmbedded()) return
   const remaining = 50 * 1024 * 1024 - 64 * 1024
   let bytes = 2
   for (const slide of slides) {
@@ -58,12 +59,31 @@ const inlineLocalImage = (file: Blob, filename: string, receipt: Record<string, 
   })
 }
 
+const embedImage = async (file: Blob, filename: string, signal?: AbortSignal) => {
+  const prefix = String.fromCharCode(...new Uint8Array(await file.slice(0, 12).arrayBuffer()))
+  const extension = prefix.startsWith('\x89PNG\r\n\x1a\n') ? 'png' : prefix.startsWith('\xff\xd8\xff') ? 'jpeg'
+    : prefix.startsWith('RIFF') && prefix.slice(8) === 'WEBP' ? 'webp' : ''
+  if (!extension) throw new MediaUploadError(415, 'embedded_media')
+  const bitmap = await createImageBitmap(file).catch(() => null)
+  if (!bitmap) throw new MediaUploadError(415, 'invalid_image')
+  const pixels = bitmap.width * bitmap.height
+  bitmap.close()
+  if (pixels > 40000000) throw new MediaUploadError(415, 'invalid_image')
+  if (signal?.aborted) throw new MediaUploadError(0, 'upload_aborted')
+  return inlineLocalImage(file, filename, { size: file.size, extension, mimeType: 'image/' + extension }, signal)
+}
+
 export const uploadMedia = (
   documentId: string,
   file: Blob,
   options: UploadMediaOptions,
 ): Promise<MediaAsset> => {
   const filename = options.filename || (file instanceof File ? file.name : 'media')
+  if (isEmbedded()) {
+    if (options.kind !== 'image' || file.size > 25 * 1024 * 1024) return Promise.reject(new MediaUploadError(415, 'embedded_media'))
+    pendingUploads++
+    return embedImage(file, filename, options.signal).finally(() => pendingUploads--)
+  }
   const query = new URLSearchParams({ kind: options.kind, filename })
   const localImage = options.kind === 'image' && isLocalEditor()
   if (localImage) query.set('localImage', '1')
@@ -128,6 +148,8 @@ export const uploadMedia = (
 
 export const mediaUploadErrorMessage = (error: unknown) => {
   if (!(error instanceof MediaUploadError)) return '媒体上传失败，请稍后重试'
+  if (error.code === 'embedded_media') return '教师端支持 25 MiB 以内的 PNG、JPEG 和 WebP 图片，其他媒体请使用独立版'
+  if (error.code === 'local_document_too_large' && isEmbedded()) return '文稿超过 50 MiB，请压缩图片或拆分课件'
   if (error.code === 'media_not_configured') return '请先在“我的文稿 → 媒体中心”绑定API Key'
   if (error.code === 'media_credential_unreadable' || error.code === 'media_credential_rejected') return '媒体中心凭据失效，请重新绑定API Key'
   if (error.code === 'unsupported_media_type') return '暂不支持该媒体格式'
@@ -178,7 +200,7 @@ export const materializePresentationMedia = async (
     if (!isTransientMediaUrl(source)) return
     // A local raster is part of the document, even when Media is bound later.
     // The file service checks newly introduced images when saving.
-    if (kind === 'image' && isLocalEditor() && /^data:image\/(png|jpeg|webp);base64,/.test(source)) return
+    if (kind === 'image' && (isLocalEditor() || isEmbedded()) && /^data:image\/(png|jpeg|webp);base64,/.test(source)) return
     tasks.push(async () => {
       const key = `${kind}:${source}`
       let pending = cached.get(key)

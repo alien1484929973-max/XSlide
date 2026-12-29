@@ -238,6 +238,10 @@ export const startLocalServer = async (options = {}) => {
     if (!file.isFile()) throw localError('not_found', 404)
     if (extname(staticPath) === '.html') {
       const html = (await readFile(staticPath, 'utf8')).replace('</head>', '<meta name="xslide-mode" content="local"><meta name="pptist-mode" content="local"></head>')
+      const parents = url.searchParams.get('embed') === 'xclass'
+        ? 'https://tea.kjxs.site http://127.0.0.1:5174 http://localhost:5174 http://127.0.0.1:5551 http://localhost:5551'
+        : "'none'"
+      res.setHeader('Content-Security-Policy', 'frame-ancestors ' + parents)
       res.writeHead(200, { 'Content-Type': mimeTypes['.html'], 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(html) })
       return res.end(method === 'HEAD' ? undefined : html)
     }

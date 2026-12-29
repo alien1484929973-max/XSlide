@@ -1,3 +1,4 @@
+import { isEmbedded, requestDocument, type DocumentCommand } from './embedded'
 import type { CloudDocument, CloudDocumentSummary, CloudUser, MediaSettings, PresentationContent } from '@/types/cloud'
 
 const API_BASE = '/api/cloud'
@@ -30,6 +31,13 @@ const request = async <T>(path: string, options: RequestInit = {}): Promise<T> =
   return data as T
 }
 
+const documentRequest = async <T>(command: DocumentCommand, path: string, method = 'GET', body?: object) => {
+  if (!isEmbedded()) return request<T>(path, { method, body: body && JSON.stringify(body) })
+  const result = await requestDocument(command)
+  if (result.status !== 200) throw new CloudApiError(result.status, result.data)
+  return result.data as T
+}
+
 export const cloudApi = {
   login(username: string, password: string) {
     return request<{ user: CloudUser }>('/auth/login', {
@@ -43,6 +51,7 @@ export const cloudApi = {
   },
 
   me() {
+    if (isEmbedded()) return Promise.resolve({ user: { id: 0, username: '教师端' } })
     return request<{ user: CloudUser }>('/auth/me')
   },
 
@@ -62,39 +71,34 @@ export const cloudApi = {
   },
 
   listDocuments() {
-    return request<{ documents: CloudDocumentSummary[] }>('/documents')
+    return documentRequest<{ documents: CloudDocumentSummary[] }>({ action: 'list' }, '/documents')
   },
 
   getDocument(id: string) {
-    return request<{ document: CloudDocument }>(`/documents/${id}`)
+    return documentRequest<{ document: CloudDocument }>({ action: 'get', id }, `/documents/${id}`)
   },
 
   createDocument(title: string, content: PresentationContent) {
-    return request<{ document: CloudDocument }>('/documents', {
-      method: 'POST',
-      body: JSON.stringify({ title, content }),
-    })
+    return documentRequest<{ document: CloudDocument }>({ action: 'create', title, content }, '/documents', 'POST', { title, content })
   },
 
   saveDocument(id: string, title: string, content: PresentationContent, revision: number) {
-    return request<{ document: Pick<CloudDocumentSummary, 'id' | 'title' | 'slideCount' | 'revision' | 'updatedAt'> }>(`/documents/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify({ title, content, revision }),
-    })
+    return documentRequest<{ document: Pick<CloudDocumentSummary, 'id' | 'title' | 'slideCount' | 'revision' | 'updatedAt'> }>(
+      { action: 'save', id, title, content, revision }, `/documents/${id}`, 'PUT', { title, content, revision },
+    )
   },
 
   renameDocument(id: string, title: string, revision: number) {
-    return request<{ document: Pick<CloudDocumentSummary, 'id' | 'title' | 'revision' | 'updatedAt'> }>(`/documents/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ title, revision }),
-    })
+    return documentRequest<{ document: Pick<CloudDocumentSummary, 'id' | 'title' | 'revision' | 'updatedAt'> }>(
+      { action: 'rename', id, title, revision }, `/documents/${id}`, 'PATCH', { title, revision },
+    )
   },
 
-  duplicateDocument(id: string) {
-    return request<{ document: CloudDocument }>(`/documents/${id}/duplicate`, { method: 'POST' })
+  duplicateDocument(id: string, revision?: number) {
+    return documentRequest<{ document: CloudDocumentSummary }>({ action: 'duplicate', id, revision }, `/documents/${id}/duplicate`, 'POST')
   },
 
-  deleteDocument(id: string) {
-    return request<{ ok: true }>(`/documents/${id}`, { method: 'DELETE' })
+  deleteDocument(id: string, revision?: number) {
+    return documentRequest<{ ok: true }>({ action: 'delete', id, revision }, `/documents/${id}`, 'DELETE')
   },
 }

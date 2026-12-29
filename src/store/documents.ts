@@ -1,3 +1,7 @@
+import { markRaw } from 'vue'
+import { isLocalEditor } from '@/configs/storage'
+import { isEmbedded } from '@/services/embedded'
+import { forgetOriginal, restoreOriginal } from '@/services/originalLibrary'
 import { defineStore } from 'pinia'
 import type { CloudAuthStatus, CloudDocument, CloudDocumentSummary, CloudSaveStatus, CloudUser } from '@/types/cloud'
 import { CloudApiError, cloudApi } from '@/services/cloud'
@@ -114,7 +118,7 @@ export const useDocumentsStore = defineStore('documents', {
       await this.refreshDocuments()
 
       const queryId = new URLSearchParams(window.location.search).get('doc') || ''
-      const rememberedId = localStorage.getItem('xslide_active_document') ?? localStorage.getItem('pptist_active_document') ?? ''
+      const rememberedId = isEmbedded() ? '' : localStorage.getItem('xslide_active_document') ?? localStorage.getItem('pptist_active_document') ?? ''
       const preferredId = [queryId, rememberedId].find(id => this.documents.some(document => document.id === id))
 
       if (preferredId) await this.openDocument(preferredId, { skipSave: true })
@@ -182,8 +186,11 @@ export const useDocumentsStore = defineStore('documents', {
       this.suspendTracking = true
       const mainStore = useMainStore()
       try {
+        const original = isLocalEditor() || isEmbedded()
+          ? await restoreOriginal(document.id, document.content.slides).catch(() => null)
+          : null
         applyPresentation(document.content)
-        useSlidesStore().originalPptx = null
+        useSlidesStore().originalPptx = original ? markRaw({ ...original, remembered: true }) : null
         mainStore.setActiveElementIdList([])
         mainStore.updateSelectedSlidesIndex([])
         await useSnapshotStore().resetSnapshotDatabase()
@@ -195,7 +202,7 @@ export const useDocumentsStore = defineStore('documents', {
         this.lastSavedAt = document.updatedAt
         this.error = ''
         this.updateSummary(document)
-        localStorage.setItem('xslide_active_document', document.id)
+        if (!isEmbedded()) localStorage.setItem('xslide_active_document', document.id)
 
         const url = new URL(window.location.href)
         url.searchParams.set('doc', document.id)
@@ -255,6 +262,7 @@ export const useDocumentsStore = defineStore('documents', {
       }
 
       const documentId = this.activeDocumentId
+      const original = useSlidesStore().originalPptx
       const revision = this.activeRevision
       let content: ReturnType<typeof serializePresentation>
       try {
@@ -282,6 +290,9 @@ export const useDocumentsStore = defineStore('documents', {
             }
           }
           const { document } = await cloudApi.saveDocument(documentId, content.title, content, revision)
+          if (!original?.remembered && (isLocalEditor() || isEmbedded())) {
+            await forgetOriginal(documentId).catch(() => undefined)
+          }
           if (this.activeDocumentId === documentId) {
             this.activeRevision = document.revision
             this.lastSavedAt = document.updatedAt
@@ -302,11 +313,11 @@ export const useDocumentsStore = defineStore('documents', {
             this.saveStatus = 'error'
             this.error = error instanceof MediaUploadError
               ? `${mediaUploadErrorMessage(error)}，文稿尚未保存`
-              : '保存失败，修改仍保留在当前页面'
+              : isEmbedded() ? '保存失败，请导出副本，检查教师登录和插件状态' : '保存失败，修改仍保留在当前页面'
             if (error instanceof CloudApiError && ['invalid_image', 'media_too_large', 'unsupported_media_type'].includes(error.code)) {
               this.error = mediaUploadErrorMessage(new MediaUploadError(error.status, error.code)) + '，文稿尚未保存'
             }
-            if (error instanceof CloudApiError && error.status === 401) this.authStatus = 'unauthenticated'
+            if (!isEmbedded() && error instanceof CloudApiError && error.status === 401) this.authStatus = 'unauthenticated'
           }
           return false
         }
@@ -364,7 +375,7 @@ export const useDocumentsStore = defineStore('documents', {
     async duplicateDocument(id: string) {
       if (id === this.activeDocumentId && !this.canLeaveCurrentDocument()) return false
       try {
-        const { document } = await cloudApi.duplicateDocument(id)
+        const { document } = await cloudApi.duplicateDocument(id, this.documents.find(doc => doc.id === id)?.revision)
         this.updateSummary(document)
         return true
       }
@@ -378,7 +389,8 @@ export const useDocumentsStore = defineStore('documents', {
       if (id === this.activeDocumentId && !this.canLeaveCurrentDocument()) return false
       this.error = ''
       try {
-        await cloudApi.deleteDocument(id)
+        await cloudApi.deleteDocument(id, this.documents.find(doc => doc.id === id)?.revision)
+        if (isLocalEditor() || isEmbedded()) await forgetOriginal(id).catch(() => undefined)
         this.documents = this.documents.filter(document => document.id !== id)
         if (id === this.activeDocumentId) {
           this.activeDocumentId = ''

@@ -7,6 +7,7 @@ import { parseTableText } from './prosemirror/table'
 
 export interface OriginalPptx {
   file: File
+  remembered?: boolean
   baseline: PresentationContent
   exactIds: Set<string>
 }

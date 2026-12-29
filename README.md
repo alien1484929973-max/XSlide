@@ -20,12 +20,18 @@ npm run local:start
 | 用途 | 选择 |
 | --- | --- |
 | 下次继续备课 | 保存到“我的文稿”，或导出 XSlide 原稿。旧版 `.pptist` 可以导入 |
-| 改已有 WPS 课件 | 单独打开 PPTX，修改后选[保留原版](./docs/pptx-fidelity.md)，在关闭文稿前导出副本 |
+| 改已有 WPS 课件 | 单独打开 PPTX，修改后选[保留原版](./docs/pptx-fidelity.md)。在个人电脑上可勾选保留原件，下次继续编辑 |
 | 重排版后交给 WPS 或 PowerPoint | 导出标准版 PPTX，检查逐页兼容提示。复杂动画和图表可能有差异 |
 | 只展示静态版面 | 导出纯图版 PPTX、图片，或打印为 PDF |
 | 移交给其他系统 | 导出 JSON，按[播放器使用指南](./docs/presentation-player-usage.md)验证版本和外部资源 |
 
 本机文稿默认保存在 `backend/data/local-editor/documents/`，不随 Git 同步。未绑定媒体中心时，本机可直接保存 PNG、JPEG 和 WebP。图库、AI 和外部媒体可能需要联网，服务和配置见[本机模式](./docs/local-agent-editor.md)。
+
+## 从 XClass 教师端打开
+
+先按上文启动本机 XSlide。在支持此功能的教师端进入 **我的资源 → 发现插件 → XSlide 课件接入 → 安装**，随后点 **打开 XSlide**。教师端默认不安装，安装只开通连接，仍需本机应用运行。
+
+插件连接教师节点的文稿库。独立打开时仍使用自己的文稿库。可通过文件在两者之间转移课件。卸载插件会保留教师文稿。课程项目和学生记录由 XClass 单独管理。
 
 ## 开发
 
