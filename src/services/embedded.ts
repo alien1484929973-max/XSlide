@@ -4,6 +4,14 @@ const hosts = new Set(['https://tea.kjxs.site', 'http://127.0.0.1:5174', 'http:/
 export const isEmbedded = () => typeof window !== 'undefined' &&
   new URLSearchParams(window.location.search).get('embed') === 'xclass'
 
+// Only the Windows host supplies this value in the packaged editor's HTML.
+// Never infer the authorized teacher from a URL parameter or an incoming message.
+export const acceptsTeacher = (origin: string) => {
+  if (window.location.origin !== 'https://xslide.localhost') return hosts.has(origin)
+  const parent = document.querySelector<HTMLMetaElement>('meta[name="xslide-teacher-origin"]')?.content
+  return origin.startsWith('https://') && origin === parent
+}
+
 export interface DocumentCommand {
   action: 'list' | 'get' | 'create' | 'save' | 'rename' | 'duplicate' | 'delete'
   id?: string
@@ -23,7 +31,7 @@ export const connectEditor = () => new Promise<void>((resolve, reject) => {
     reject(new Error('无法连接教师端，请从 XClass 打开课件'))
   }, 10000)
   function connect(event: MessageEvent) {
-    if (window.parent === window || event.source !== window.parent || !hosts.has(event.origin) ||
+    if (window.parent === window || event.source !== window.parent || !acceptsTeacher(event.origin) ||
         event.data !== 'xslide:connect:1' || !event.ports[0]) return
     clearTimeout(timeout)
     window.removeEventListener('message', connect)

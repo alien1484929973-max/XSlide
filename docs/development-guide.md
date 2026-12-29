@@ -363,6 +363,8 @@ helper，不应被当作行为规范或单独修补。
 
 本机服务仅在 `/?embed=xclass` 允许指定教师来源嵌入。变更来源时同步检查 `backend/local-server.mjs` 的 frame-ancestors 和 `src/services/embedded.ts` 的父窗口校验。父窗口发起 `xslide:connect:1`，通过独占 MessagePort 传递文稿请求、响应和未保存状态。编辑器不持有教师凭据，不启动本机智能体。普通独立入口继续使用原 API。
 
+Windows 教师端可固定本工程的一次构建，使用 Tauri 专用的 `https://xslide.localhost/?embed=xclass` 入口。在这个入口上，原生宿主根据本次启动时的教师地址设置 frame-ancestors 和 `xslide-teacher-origin` 元数据。编辑器只接受该精确来源的父窗口，不读取查询串中的来源。独立服务的允许列表不变。此入口和普通浏览器分开保存本地原版缓存，首次迁移前请保留 PPTX。
+
 教师端负责登录、插件权限和修订号校验。请求仅含 list、get、create、save、rename、duplicate、delete。文稿请求上限 50 MiB，单张 PNG、JPEG、WebP 上限 25 MiB。课件应用不接收学生数据或执行项目活动。联调至少覆盖未安装、安装、导入编辑、未保存返回、保存重开、卸载重装、冲突、放映和原版导出。
 
 标准版导出的 PPTX 如带有互动原稿，编辑器允许选择恢复原稿或读取外部编辑的版面。两条路径独立，选择原稿不会合并 WPS 后改的文字。纯图版只包含页面图片，保留隐藏状态。组合动画展开时，同批后续成员使用与上一动画同时触发，避免增加点击次数。

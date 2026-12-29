@@ -1,7 +1,28 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { connectEditor, notifyUnsaved, requestDocument } from '../services/embedded'
+import { acceptsTeacher, connectEditor, notifyUnsaved, requestDocument } from '../services/embedded'
 import { cloudApi, CloudApiError } from '../services/cloud'
+
+test('desktop accepts only the current teacher origin specified by the packaged host', t => {
+  const teacher = 'https://192.168.1.10:5443'
+  const location = { origin: 'https://xslide.localhost', search: '?embed=xclass&origin=https://example.org' }
+  let content = ''
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { location } })
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { querySelector: () => ({ content }) } })
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'window')
+    Reflect.deleteProperty(globalThis, 'document')
+  })
+  assert.equal(acceptsTeacher(teacher), false)
+  content = teacher
+  assert.equal(acceptsTeacher(teacher), true)
+  assert.equal(acceptsTeacher('https://192.168.1.10:5445'), false)
+  assert.equal(acceptsTeacher('https://example.org'), false)
+  assert.equal(acceptsTeacher('https://tea.kjxs.site'), false)
+  location.origin = 'http://127.0.0.1:5190'
+  assert.equal(acceptsTeacher(teacher), false)
+  assert.equal(acceptsTeacher('https://tea.kjxs.site'), true)
+})
 
 test('only the expected parent connects and document responses keep their own sequence', async t => {
   const parent = {}
